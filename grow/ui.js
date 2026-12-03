@@ -152,7 +152,7 @@ function paintRoles() {
       if (a === 'import') file.click();
       else if (a === 'record') recordFor(r, b);
       else if (a === 'sing') sing.start();
-      else if (a === 'clear-tune') { delete S.tune; changed(); paintRoles(); }
+      else if (a === 'clear-tune') { delete S.tune; sing.onClearTune(); changed(); paintRoles(); }
       else if (a === 'reset') resetRole(r);
       else if (a === 'up' || a === 'down') nudgeRoot(r, a === 'up' ? 1 : -1);
     });
@@ -189,6 +189,7 @@ async function recordFor(role, btn) {
   const word = btn.querySelector('span');
   let stream = null, iv = null;
   try {
+    sing.stopListen();
     if (player.state === 'playing') await player.pause(); // otherwise the mic records the piece
     if (!navigator.mediaDevices || typeof MediaRecorder === 'undefined') throw new DOMException('no recorder', 'NotFoundError');
     session('play-and-record');

@@ -1,5 +1,5 @@
-// Unit check of note extraction on three synthetic hums. Node only, no browser.
-import { buildTunes } from './sing.js';
+// Unit check of note extraction on three synthetic hums + retro-capture with -12 dB music bleed. Node only, no browser.
+import { buildTunes, buildRetroTunes } from './sing.js';
 import { synthHum } from './sing_synth.mjs';
 import { scaleMidi, MODES, plan, defaultSettings } from './grow.js';
 
@@ -56,5 +56,57 @@ for (const c of cases) {
   const want = polished.notes.map((n) => scaleMidi(n.i, S.key, S.mode));
   ok(first.length >= polished.notes.length && want.every((m, k) => Math.abs(first[k].midi - m) <= 12 && ((first[k].midi - m) % 12 === 0)), 'plan() plays the tune as the first refrain statement');
 }
+
+// D: retro-capture (30 s rolling buffer) with continuous polyphonic music bleed at -12 dB and piece-clock alignment
+{
+  const S = Object.assign(defaultSettings(), { key: 4, mode: 'aeolian', bpm: 56 });
+  const beat = 60 / S.bpm, sr = 48000;
+  const steps = [[0, 1], [2, 1], [4, 1], [3, 0.5], [2, 0.5], [1, 1], [2, 1], [4, 1], [3, 1], [0, 3]];
+  const expBeats = []; let acc = 0;
+  for (const [, b] of steps) { expBeats.push(acc); acc += b; }
+  const hum = synthHum({ ...S, steps: steps.map(([i, beats]) => ({ i, beats })), octave: -1, sr, lead: 0, tail: 0, seed: 23 });
+  // Place hum starting at piece beat 16 (an even bar boundary), inside a 30 s retro window starting at song time 7.37 s
+  const bufStartSongTime = 7.37;
+  const humStartSongTime = 16 * beat;
+  const humOff = Math.round((humStartSongTime - bufStartSongTime) * sr);
+  const buf = new Float32Array(30 * sr);
+  // Synthesize rich polyphonic music bleed across the whole 30 s (E2 cello + Em pad chord) scaled to exactly -12 dB vs hum RMS
+  let hSum = 0, hN = 0;
+  for (let i = 0; i < hum.data.length; i++) { hSum += hum.data[i] * hum.data[i]; hN++; }
+  const humRms = Math.sqrt(hSum / hN);
+  const bleed = new Float32Array(buf.length);
+  const freqs = [82.41, 164.81, 196.0, 246.94, 329.63]; // E2, E3, G3, B3, E4
+  for (let i = 0; i < bleed.length; i++) {
+    const t = i / sr;
+    const swell = 0.75 + 0.25 * Math.sin(2 * Math.PI * 0.14 * t);
+    let y = 0;
+    for (let k = 0; k < freqs.length; k++) y += Math.sin(2 * Math.PI * freqs[k] * t + k) / (k + 1);
+    bleed[i] = y * swell;
+  }
+  let bSum = 0; for (let i = 0; i < bleed.length; i++) bSum += bleed[i] * bleed[i];
+  const bleedGain = (humRms * Math.pow(10, -12 / 20)) / Math.sqrt(bSum / bleed.length);
+  for (let i = 0; i < buf.length; i++) buf[i] = bleed[i] * bleedGain;
+  for (let i = 0; i < hum.data.length && humOff + i < buf.length; i++) buf[humOff + i] += hum.data[i];
+
+  const t0 = performance.now();
+  const r = buildRetroTunes(buf, sr, S, { bufStartSongTime, usePieceClock: true });
+  const ms = Math.round(performance.now() - t0);
+  console.log(`\nD retro-capture 30 s + -12 dB bleed (${ms} ms, gate ${r.retro && r.retro.gate.toFixed(4)}, anchor beat ${r.retro && r.retro.anchorBeat})`);
+  if (r.error) { ok(false, 'retro built: ' + r.error); }
+  else {
+    const close = r.tunes.close;
+    let matched = 0;
+    for (let k = 0; k < steps.length; k++) {
+      const [wantI] = steps[k], wantB = expBeats[k];
+      const hit = close.notes.some((n) => n.i === wantI && Math.abs(n.b - wantB) <= 0.5 + 1e-9);
+      if (hit) matched++;
+    }
+    const pct = (100 * matched) / steps.length;
+    console.log('  close   ', ids(close), '| beats', close.notes.map((n) => n.b + '/' + n.l).join(' '), `| matched ${matched}/${steps.length} (${pct.toFixed(1)}%)`);
+    ok(pct >= 95, `retro-capture -12 dB bleed accuracy >= 95% (${matched}/${steps.length} = ${pct.toFixed(1)}%)`);
+    ok(grid(close) && grid(r.tunes.polished), 'retro on 8th grid');
+  }
+}
+
 console.log(fails ? `\n${fails} FAILED` : '\nall passed');
 process.exit(fails ? 1 : 0);

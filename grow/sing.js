@@ -25,10 +25,18 @@ function to16k(data, sr) {
   return out;
 }
 
-export function trackPitch(data, sr, { fmin = 70, fmax = 1000, hop = 0.01 } = {}) {
-  const x = to16k(data, sr), R = 16000;
+export function trackPitch(data, sr, { fmin = 70, fmax = 1000, hop = 0.01, minGate = 0 } = {}) {
+  let x = to16k(data, sr);
+  const R = 16000;
+  // When a bleed gate is active (retro-capture), gently high-pass below ~80 Hz to attenuate sub-bass cello/pad bleed
+  if (minGate > 0 && x.length > 1) {
+    const hp = new Float32Array(x.length), a = 0.9695;
+    for (let i = 1; i < x.length; i++) hp[i] = a * (hp[i - 1] + x[i] - x[i - 1]);
+    x = hp;
+  }
   const W = 512, tauMin = Math.floor(R / fmax), tauMax = Math.floor(R / fmin);
   const H = Math.round(hop * R);
+  const yinThresh = minGate > 0 ? 0.22 : 0.15;
   const frames = [];
   const d = new Float32Array(tauMax + 2), cm = new Float32Array(tauMax + 2);
   for (let s = 0; s + W + tauMax + 2 < x.length; s += H) {
@@ -45,7 +53,7 @@ export function trackPitch(data, sr, { fmin = 70, fmax = 1000, hop = 0.01 } = {}
     let run = 0; cm[0] = 1;
     for (let tau = 1; tau <= tauMax + 1; tau++) { run += d[tau]; cm[tau] = (d[tau] * tau) / (run || 1); }
     let tau = -1;
-    for (let t = tauMin; t < tauMax; t++) { if (cm[t] < 0.15) { while (t + 1 < tauMax && cm[t + 1] < cm[t]) t++; tau = t; break; } }
+    for (let t = tauMin; t < tauMax; t++) { if (cm[t] < yinThresh) { while (t + 1 < tauMax && cm[t + 1] < cm[t]) t++; tau = t; break; } }
     if (tau < 0) { let mn = 1e9; for (let t = tauMin; t < tauMax; t++) if (cm[t] < mn) { mn = cm[t]; tau = t; } }
     if (tau < tauMin + 1 || tau >= tauMax) continue;
     const a = cm[tau - 1], b = cm[tau], c = cm[tau + 1], den = a - 2 * b + c;
@@ -55,7 +63,7 @@ export function trackPitch(data, sr, { fmin = 70, fmax = 1000, hop = 0.01 } = {}
   // voicing: confident and not near the noise floor
   const rs = frames.map((f) => f.rms).sort((p, q) => p - q);
   const p90 = rs[Math.floor(rs.length * 0.9)] || 0;
-  const gate = Math.max(0.0015, 0.08 * p90);
+  const gate = Math.max(0.0015, 0.08 * p90, minGate);
   for (const f of frames) f.voiced = f.conf >= 0.72 && f.rms >= gate && Number.isFinite(f.midi);
   // octave repair against a rolling median, then a 5-frame median filter inside voiced runs
   const raw = frames.map((f) => (f.voiced ? f.midi : NaN));
@@ -204,6 +212,10 @@ function nearestWhere(i, ok, span) { for (let d = 0; d <= span; d++) { if (ok(i 
 function shape(base, level, o) {
   const polished = level === 'polished';
   let ns = base.map((n) => ({ i: n.i, b: n.b, l: n.l, raw: n.raw }));
+  if (!ns.length) return null;
+  // Normalize to the first beat pair up front (even shift keeps beat 1/3 parity and prevents cap from trimming a late start)
+  const lead0 = Math.floor(ns[0].b / 2) * 2;
+  if (lead0 > 0) ns.forEach((n) => { n.b -= lead0; });
   const cap = o.cap;
   // 1. merge repeated notes that are only a stutter
   const lim = polished ? 1 : 0.5;
@@ -261,8 +273,8 @@ function shape(base, level, o) {
 }
 
 // data: mono Float32Array of the take, starting at the first beat. S: the piece's settings.
-export function buildTunes(data, sr, S, { cap } = {}) {
-  const track = trackPitch(data, sr);
+export function buildTunes(data, sr, S, { cap, minGate = 0 } = {}) {
+  const track = trackPitch(data, sr, { minGate });
   const voiced = track.frames.filter((f) => f.voiced).length * track.hop;
   let raw = segmentNotes(track);
   if (voiced < 0.6 || raw.length < 1) return { error: 'No tune heard. Try again, a little louder.', track, raw };
@@ -279,6 +291,94 @@ export function buildTunes(data, sr, S, { cap } = {}) {
     out.tunes[lv] = shape(q, lv, o);
   }
   if (!out.tunes.close || !out.tunes.polished) return { error: 'No tune heard. Try again, a little louder.', track, raw };
+  return out;
+}
+
+// Extract the most recent hummed phrase from a rolling retro-capture buffer (up to 30 s),
+// rejecting continuous music bleed (down to -12 dB SNR) and aligning sample 0 to the piece's beat grid.
+export function extractRetroPhrase(data, sr, S, { cap, bufStartSongTime = 0, usePieceClock = false } = {}) {
+  const hop = 0.01;
+  const x = to16k(data, sr), R = 16000, W = 512, H = Math.round(hop * R);
+  const rms = [];
+  for (let s = 0; s + W <= x.length; s += H) {
+    let e = 0; for (let j = 0; j < W; j++) e += x[s + j] * x[s + j];
+    rms.push(Math.sqrt(e / W));
+  }
+  const n = rms.length;
+  if (n < 30) return { error: 'No tune heard. Try again, a little louder.' };
+  const srms = new Float32Array(n), rad = 7;
+  for (let i = 0; i < n; i++) {
+    let sum = 0, cnt = 0;
+    for (let k = Math.max(0, i - rad); k <= Math.min(n - 1, i + rad); k++) { sum += rms[k]; cnt++; }
+    srms[i] = sum / cnt;
+  }
+  const sorted = Array.from(srms).sort((a, b) => a - b);
+  const topOff = Math.min(90, Math.max(15, Math.floor(n * 0.03)));
+  const humRms = sorted[Math.max(0, n - 1 - topOff)] || 0;
+  if (humRms < 0.002) return { error: 'No tune heard. Try again, a little louder.' };
+  const lo = sorted[Math.floor(n * 0.1)] || 0;
+  const mid = lo + 0.5 * (humRms - lo);
+  const bg = sorted.filter((v) => v < mid);
+  const bgPeak = bg.length >= 20 ? bg[Math.floor(bg.length * 0.95)] : lo;
+  const bleedGate = bgPeak > 0.08 * humRms ? Math.min(0.55 * humRms, bgPeak * 1.25) : 0;
+  const gate = Math.max(0.0015, 0.08 * humRms, bleedGate);
+
+  const beat = 60 / S.bpm;
+  const maxGap = Math.max(180, Math.round(2.5 * beat / hop));
+  const runs = [];
+  let cur = null;
+  for (let i = 0; i < n; i++) {
+    const on = srms[i] >= gate || rms[i] >= gate * 1.15;
+    if (on) {
+      if (!cur) cur = { a: i, b: i, active: 1 };
+      else { cur.b = i; cur.active++; }
+    } else if (cur && i - cur.b > maxGap) {
+      runs.push(cur); cur = null;
+    }
+  }
+  if (cur) runs.push(cur);
+  const valid = runs.filter((r) => r.active >= 40);
+  if (!valid.length) return { error: 'No tune heard. Try again, a little louder.' };
+  const ph = valid[valid.length - 1];
+  let a = ph.a, b = ph.b;
+  while (a < b && rms[a] < gate) a++;
+  while (b > a && rms[b] < gate) b--;
+  const effCap = cap || refrainCap(S.bpm);
+  const maxFrames = Math.ceil((effCap + 1) * beat / hop);
+  if (b - a > maxFrames) a = b - maxFrames;
+  const tStart = (a * H + W / 2) / R;
+  const tEnd = Math.min(data.length / sr, (b * H + W / 2) / R + 0.35);
+
+  let slice, anchorBeat = 0, phraseBeat = 0, preClear = 0;
+  if (usePieceClock) {
+    const phraseSongTime = bufStartSongTime + tStart;
+    phraseBeat = phraseSongTime / beat;
+    anchorBeat = Math.floor((phraseBeat - 0.35) / 2) * 2;
+    const anchorInBuf = anchorBeat * beat - bufStartSongTime;
+    const iEnd = Math.min(data.length, Math.ceil(tEnd * sr));
+    if (anchorInBuf >= 0) {
+      const i0 = Math.min(iEnd, Math.round(anchorInBuf * sr));
+      slice = data.slice(i0, iEnd);
+    } else {
+      const pad = Math.round(-anchorInBuf * sr);
+      slice = new Float32Array(pad + iEnd);
+      slice.set(data.subarray(0, iEnd), pad);
+    }
+    preClear = Math.max(0, Math.floor((tStart - anchorInBuf - 0.12) * sr));
+  } else {
+    const i0 = Math.max(0, Math.floor((tStart - 0.15) * sr));
+    const iEnd = Math.min(data.length, Math.ceil(tEnd * sr));
+    slice = data.slice(i0, iEnd);
+  }
+  if (preClear > 0) slice.fill(0, 0, Math.min(preClear, slice.length));
+  return { slice, gate, humRms, bgPeak, anchorBeat, phraseBeat, tStart, tEnd };
+}
+
+export function buildRetroTunes(data, sr, S, opts = {}) {
+  const ex = extractRetroPhrase(data, sr, S, opts);
+  if (ex.error) return { error: ex.error, retro: ex };
+  const out = buildTunes(ex.slice, sr, S, { cap: opts.cap, minGate: ex.gate });
+  out.retro = { gate: ex.gate, humRms: ex.humRms, bgPeak: ex.bgPeak, anchorBeat: ex.anchorBeat, phraseBeat: ex.phraseBeat, tStart: ex.tStart, tEnd: ex.tEnd };
   return out;
 }
 
