@@ -122,7 +122,7 @@ p.on('pageerror', (e) => bad.push('pageerror ' + e.message));
 p.on('response', (r) => r.status() >= 400 && bad.push(r.status() + ' ' + r.url()));
 
 await p.goto(URL_);
-await p.evaluate(() => window.GrowTest.ready());
+await p.waitForFunction(() => window.GrowTest); await p.evaluate(() => window.GrowTest.ready());
 const sec = p.locator('#roles');
 await sec.scrollIntoViewIfNeeded();
 await p.screenshot({ path: path.join(DIR, 'shots/sing_idle_390.png') });
@@ -198,7 +198,7 @@ await p.screenshot({ path: path.join(DIR, 'shots/sing_used_390.png') });
 ok(await p.locator('.gr-role__tune').count() === 1, 'Your tune indicator shows');
 
 // reload
-await p.reload(); await p.evaluate(() => window.GrowTest.ready()); await p.waitForTimeout(500);
+await p.reload(); await p.waitForFunction(() => window.GrowTest); await p.evaluate(() => window.GrowTest.ready()); await p.waitForTimeout(500);
 const re = await p.evaluate(() => ({ tune: window.GrowTest.getS().tune && window.GrowTest.getS().tune.notes.length, plan: window.GrowTest.player.plan.meta.tune, ind: !!document.querySelector('.gr-role__tune') }));
 ok(re.tune === 8 && re.plan === true && re.ind, 'tune survives reload (state, plan, indicator)');
 await p.locator('.gr-role[data-role=voice]').scrollIntoViewIfNeeded();
@@ -221,7 +221,7 @@ ok(!a.equals(c2), 'Export with the tune differs from the one without');
 for (const f of ['sing_export_tune.wav', 'sing_export_plain.wav']) fs.unlinkSync(path.join(DIR, 'renders', f));
 
 // clear
-await p.reload(); await p.evaluate(() => window.GrowTest.ready());
+await p.reload(); await p.waitForFunction(() => window.GrowTest); await p.evaluate(() => window.GrowTest.ready());
 ok(await p.locator('.gr-role__tune').count() === 1, 'tune back after reload (the delete above was memory only)');
 await p.locator('[data-act=clear-tune]').click(); await p.waitForTimeout(300);
 const cl = await p.evaluate(() => ({ s: !!window.GrowTest.getS().tune, ls: !!JSON.parse(localStorage.getItem('grow.current')).tune, ind: !!document.querySelector('.gr-role__tune'), plan: window.GrowTest.player.plan.meta.tune }));
@@ -251,6 +251,9 @@ const listenGum = await p.evaluate(() => window.__gumCalls.at(-1));
 ok(listenGum && listenGum.audio && listenGum.audio.echoCancellation === true, 'Listen uses getUserMedia with echoCancellation: true');
 ok(await p.evaluate(() => window.GrowTest.player.state === 'playing'), 'Piece keeps playing when Listen turns on');
 
+// Use jumped into a refrain; hum where the old check did, between refrains
+await p.evaluate(() => window.GrowTest.player.seek(30));
+await p.waitForTimeout(6000); // let the music settle before the bleed is measured
 // Calibrate live piece bleed into the fake mic to exact -12.0 dB relative to the hum RMS
 const bleedCal = await p.evaluate(async (humRms) => {
   const pl = window.GrowTest.player;

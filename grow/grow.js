@@ -906,6 +906,13 @@ export class Player {
     this.active = [];
     this.t0 = now + 0.6 - t; this.cursor = t; this.autoCursor = t;
     this.g.tone.frequency.cancelScheduledValues(now); this.g.lvl.gain.cancelScheduledValues(now);
+    // held notes that span t start again (softly), so the jump lands in a full room, not a gap
+    for (const e of this.plan.events) {
+      if (e.t < t && e.t + e.dur > t + 2.5 && e.role !== 'voice' && e.role !== 'air') {
+        const h = playEvent(this.ctx, this.g, this.kit, Object.assign({}, e, { t, dur: e.t + e.dur - t, att: 1.5, tag: 'resume' }), this.t0 + t);
+        if (h) this.active.push(h);
+      }
+    }
     if (this.state === 'playing') this.tick();
   }
   // Start of the next refrain after song time t (or the one playing now), or null.
