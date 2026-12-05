@@ -183,6 +183,12 @@ class H(http.server.SimpleHTTPRequestHandler):
     def end_headers(self):
         self.send_header("Cache-Control", "no-store, max-age=0")
         super().end_headers()
+    def do_GET(self):
+        import grow_sync
+        if not grow_sync.handle(self, os.path.join(ROOT, '.testdata-%d' % PORT)): super().do_GET()
+    def do_PUT(self):
+        import grow_sync
+        if not grow_sync.handle(self, os.path.join(ROOT, '.testdata-%d' % PORT)): self.send_error(404)
     def do_POST(self):
         u = urlparse(self.path)
         if u.path == "/api/scene/ask":

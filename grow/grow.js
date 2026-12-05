@@ -898,6 +898,21 @@ export class Player {
     this.state = 'paused'; clearInterval(this.timer);
     this.hooks.onState && this.hooks.onState(this.state);
   }
+  // Jump to song time t: fade what rings, then schedule from t.
+  seek(t) {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    for (const h of this.active) { try { h.env.gain.cancelScheduledValues(now); h.env.gain.setTargetAtTime(0, now, 0.25); h.src.stop(now + 1.5); } catch (e) {} }
+    this.active = [];
+    this.t0 = now + 0.6 - t; this.cursor = t; this.autoCursor = t;
+    this.g.tone.frequency.cancelScheduledValues(now); this.g.lvl.gain.cancelScheduledValues(now);
+    if (this.state === 'playing') this.tick();
+  }
+  // Start of the next refrain after song time t (or the one playing now), or null.
+  refrainFrom(t) {
+    const rs = this.plan.refrains || [];
+    return rs.find((r) => t >= r.start && t < r.end) || rs.find((r) => r.start > t) || null;
+  }
   stop() {
     clearInterval(this.timer);
     this.stoppedAt = 0;

@@ -1,6 +1,9 @@
 import { initSing } from './sing_ui.js';
 import { Kit, Player, plan, renderWav, defaultSettings, WORLDS, MODES, KEYS, ROLES, ROLE_NAMES, detectPitch, noteName, arcAt } from './grow.js';
 
+import { boot as syncBoot, touch as syncTouch, watch as syncWatch } from './sync.js';
+await syncBoot();
+
 const $ = (s) => document.querySelector(s);
 const fmt = (t) => { t = Math.max(0, Math.round(t)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
 const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
@@ -66,6 +69,7 @@ function setSeg(sel, value) {
 let tChange = null, tuneShown = !!S.tune;
 function changed() {
   safe(() => localStorage.setItem('grow.current', JSON.stringify(S)));
+  syncTouch();
   paintAll();
   if (!!S.tune !== tuneShown) { tuneShown = !!S.tune; paintRoles(); }
   clearTimeout(tChange);
@@ -79,7 +83,7 @@ $('#worldSeg').addEventListener('seg-change', (e) => {
 });
 $('#kitSeg').addEventListener('seg-change', (e) => {
   const k = e.detail.value; if (!(k in KITS) || k === kitName) return;
-  kitName = k; try { localStorage.setItem('grow.kit', k); } catch {}
+  kitName = k; try { localStorage.setItem('grow.kit', k); } catch {} syncTouch();
   if (loadPromise) { loadPromise = null; ensureKit().then(() => player.swapSounds()).catch((err) => console.error('kit', err)); } // swaps in live, even mid-piece
 });
 $('#lenSeg').addEventListener('seg-change', (e) => { const v = +e.detail.value; if (v === S.length) return; S.length = v; changed(); });
@@ -225,12 +229,21 @@ async function nudgeRoot(role, d) {
 const sing = initSing({
   $, getS: () => S, player, kit, ensureKit, session, say,
   decode: decodeToMono,
-  useTune: (t) => { S.tune = t; changed(); paintRoles(); },
+  useTune: (t) => {
+    S.tune = t; changed(); paintRoles();
+    // Hear it right away: re-plan now, then jump 3 s before the next refrain (where the tune lives).
+    clearTimeout(tChange); player.update(S);
+    const go = () => { const r = player.refrainFrom(player.position); if (r) player.seek(Math.max(0, r.start - 3)); };
+    if (player.state === 'playing') { go(); return; }
+    session('playback');
+    player.unlock().catch(() => {}); // inside the tap, for iOS
+    ensureKit().then(() => player.start()).then(go).catch((err) => console.error(err));
+  },
 });
 
 // ------------------------------------------------------------ pieces
 const loadPieces = () => safe(() => JSON.parse(localStorage.getItem('grow.pieces')) || [], []);
-const savePieces = (a) => safe(() => localStorage.setItem('grow.pieces', JSON.stringify(a)));
+const savePieces = (a) => { safe(() => localStorage.setItem('grow.pieces', JSON.stringify(a))); syncTouch(); };
 function paintPieces() {
   const el = $('#saved'); el.innerHTML = '';
   loadPieces().forEach((p, i) => {
@@ -409,6 +422,7 @@ function drawFrame(now) {
 })();
 
 // test hooks (used by the headless checks)
+syncWatch(() => player.state !== 'playing');
 window.GrowTest = {
   sing: sing.test,
   lastNote: () => lastNote,

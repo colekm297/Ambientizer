@@ -394,7 +394,7 @@ export function initSing(d) {
       }
       d.useTune(t);
       paintPanel();
-      say(`Your tune is in the refrains (${t.name}).`);
+      say(`Your tune is in the refrains (${t.name}). Jumping to the next one.`);
     } else if (a === 'discard') {
       stopPreview();
       if (activeTakeId != null) {
