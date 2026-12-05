@@ -227,7 +227,7 @@ async function nudgeRoot(role, d) {
 
 // ------------------------------------------------------------ sing (a tune for the Melody part)
 const sing = initSing({
-  $, getS: () => S, player, kit, ensureKit, session, say,
+  $, getS: () => S, player, kit, ensureKit, session, say, touch: () => syncTouch(),
   decode: decodeToMono,
   useTune: (t) => {
     S.tune = t; changed(); paintRoles();
@@ -309,13 +309,25 @@ const alpha = (c, a) => { // color string to rgba
 };
 function layout() { const padX = 18, top = 70, bot = 26; return { x0: padX, x1: W - padX, yTop: top, yBase: H - bot, h: H - bot - top }; }
 const xOf = (t, L, ly) => ly.x0 + (t / L) * (ly.x1 - ly.x0);
+// drag along the picture to move through the piece; the jump lands on release
+let scrubT = null;
+const tOfX = (clientX) => { const r = canvas.getBoundingClientRect(), ly = layout(), L = player.plan.meta.length; return Math.max(0, Math.min(L - 1, ((clientX - r.left - ly.x0) / (ly.x1 - ly.x0)) * L)); };
+canvas.style.touchAction = 'none'; canvas.style.cursor = 'ew-resize';
+canvas.addEventListener('pointerdown', (e) => { canvas.setPointerCapture(e.pointerId); scrubT = tOfX(e.clientX); });
+canvas.addEventListener('pointermove', (e) => { if (scrubT != null) scrubT = tOfX(e.clientX); });
+const endScrub = (e) => {
+  if (scrubT == null) return; const t = tOfX(e.clientX); scrubT = null;
+  if (player.ctx && player.state !== 'idle') player.seek(t); else player.pendingSeek = t;
+};
+canvas.addEventListener('pointerup', endScrub);
+canvas.addEventListener('pointercancel', () => { scrubT = null; });
 const yArc = (f, ly) => ly.yBase - arcAt(f) * ly.h * 0.82;
 
 function drawFrame(now) {
   requestAnimationFrame(drawFrame);
   if (!W) return;
   frames++;
-  const pl = player.plan, L = pl.meta.length, pos = player.position;
+  const pl = player.plan, L = pl.meta.length, pos = scrubT != null ? scrubT : player.position;
   const playing = player.state === 'playing';
   // amplitude
   let amp = 0;

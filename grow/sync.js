@@ -1,6 +1,6 @@
 // Grow sync: settings, kit, kept tune and saved pieces live in one file on the Mac, so phone and computer match.
 // Last change wins. A device that has never synced only seeds the Mac when the Mac has nothing better.
-const KEYS = ['grow.current', 'grow.kit', 'grow.pieces'];
+const KEYS = ['grow.current', 'grow.kit', 'grow.pieces', 'grow.takes'];
 const API = 'api/grow/state';
 const get = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
 const set = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch {} };
@@ -21,8 +21,16 @@ export async function boot() {
   if (!r.data) { setTimeout(() => { ready = true; }, 1500); if (get('grow.current')) await send(la || 1, la ? {} : { seed: true }); if (!la) set('grow.updatedAt', '1'); return; }
   setTimeout(() => { ready = true; }, 1500);
   if (r.updatedAt > la || (r.updatedAt === la && r.device !== device)) {
-    if (la <= 1 && r.seed && hasTune(snap()) && !hasTune(r.data)) { await send(1, { seed: true, force: true }); set('grow.updatedAt', '1'); return; }
+    const mine = snap();
     apply(r);
+    if (la <= 1) { // first sync on this device: keep its tune and takes if the shared copy lacks them
+      let changed = false;
+      if (hasTune(mine) && !hasTune(r.data)) { try { const cur = JSON.parse(get('grow.current') || '{}'); cur.tune = JSON.parse(mine['grow.current']).tune; set('grow.current', JSON.stringify(cur)); changed = true; } catch {} }
+      const takes = (x) => { try { return JSON.parse(x || '[]'); } catch { return []; } };
+      if (takes(mine['grow.takes']).length && !takes(r.data['grow.takes']).length) { set('grow.takes', mine['grow.takes']); changed = true; }
+      if (takes(mine['grow.pieces']).length && !takes(r.data['grow.pieces']).length) { set('grow.pieces', mine['grow.pieces']); changed = true; }
+      if (changed) { const at = Date.now(); set('grow.updatedAt', String(at)); await send(at); }
+    }
   } else if (la > r.updatedAt) await send(la);
 }
 let timer = null;

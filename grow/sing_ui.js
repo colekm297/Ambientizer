@@ -22,8 +22,13 @@ export function initSing(d) {
   let lastAnchor = { total: 0, songPos: 0, playing: false };
   let listenUiTimer = null;
 
-  // Kept takes per session (in memory only, max 3)
-  let kept = [], nextTakeNum = 1, activeTakeId = null, appliedTakeId = null;
+  // Kept takes (max 3), saved with the piece so they survive a reload and sync to the other device
+  const loadTakes = () => { try { return JSON.parse(localStorage.getItem('grow.takes')) || []; } catch { return []; } };
+  const saveTakes = () => {
+    try { localStorage.setItem('grow.takes', JSON.stringify(kept.map((k) => ({ id: k.id, label: k.label, tunes: k.tunes, which: k.which, S: k.S, shift: k.shift })))); } catch {}
+    d.touch && d.touch();
+  };
+  let kept = loadTakes(), nextTakeNum = kept.reduce((m, k) => Math.max(m, k.id), 0) + 1, activeTakeId = null, appliedTakeId = null;
 
   const say = d.say;
 
@@ -340,6 +345,7 @@ export function initSing(d) {
       };
       kept.push(entry);
       if (kept.length > MAX_KEPT) kept.shift();
+      saveTakes();
       activeTakeId = entry.id;
       res = entry;
       which = entry.which;
@@ -398,7 +404,7 @@ export function initSing(d) {
     } else if (a === 'discard') {
       stopPreview();
       if (activeTakeId != null) {
-        kept = kept.filter((x) => x.id !== activeTakeId);
+        kept = kept.filter((x) => x.id !== activeTakeId); saveTakes();
         if (appliedTakeId === activeTakeId) appliedTakeId = null;
         activeTakeId = null;
       }

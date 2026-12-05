@@ -870,7 +870,7 @@ export class Player {
     this.t0 = 0; this.cursor = 0; this.autoCursor = 0; this.active = []; this.timer = null;
     this.look = 3.0;
   }
-  get position() { if (!this.ctx || this.state === 'idle') return this.stoppedAt || 0; return clamp(this.ctx.currentTime - this.t0, 0, this.plan.meta.length + 8); }
+  get position() { if (this.pendingSeek != null) return this.pendingSeek; if (!this.ctx || this.state === 'idle') return this.stoppedAt || 0; return clamp(this.ctx.currentTime - this.t0, 0, this.plan.meta.length + 8); }
   unlock() {
     if (!this.ctx) {
       this.ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'playback', sampleRate: 48000 });
@@ -886,6 +886,7 @@ export class Player {
   async start() {
     await this.unlock();
     if (this.fresh) { this.t0 = this.ctx.currentTime + 0.25; this.fresh = false; } // loading time must not eat the opening
+    if (this.pendingSeek != null) { const t = this.pendingSeek; this.pendingSeek = null; this.state = 'playing'; this.seek(t); }
     this.state = 'playing';
     clearInterval(this.timer);
     this.timer = setInterval(() => this.tick(), 120);
