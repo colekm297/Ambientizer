@@ -30,12 +30,14 @@ export const MODES = {
   dorian: [0, 2, 3, 5, 7, 9, 10],
   lydian: [0, 2, 4, 6, 7, 9, 11],
   ionian: [0, 2, 4, 5, 7, 9, 11],
+  phrygian: [0, 1, 3, 5, 7, 8, 10],
 };
 export const KEYS = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
 export const WORLDS = {
   'Folding City': { key: 4, mode: 'aeolian', bpm: 56 },
   'Quiet Shore': { key: 2, mode: 'lydian', bpm: 50 },
   'Desert Dusk': { key: 11, mode: 'dorian', bpm: 46 },
+  'Sietch Night': { key: 1, mode: 'phrygian', bpm: 40, set: { density: 0.38, space: 0.7, brightness: 0.4, refrainEvery: 180 } },
 };
 // Chord roots (scale degrees, 0 based) that may follow each other, per mode.
 const GRAPH = {
@@ -43,15 +45,16 @@ const GRAPH = {
   dorian: { 0: [3, 6, 2, 4], 3: [0, 6, 4], 6: [0, 3, 2], 2: [3, 6, 0], 4: [0, 3], 1: [0, 3] },
   lydian: { 0: [1, 4, 5], 1: [0, 4, 5], 4: [0, 1, 5], 5: [0, 1, 4], 2: [5, 0] },
   ionian: { 0: [3, 5, 4], 3: [0, 4, 5], 4: [0, 5, 3], 5: [3, 0, 1], 1: [4, 0, 3] },
+  phrygian: { 0: [1, 5, 3, 6], 1: [0, 6], 5: [1, 6, 0], 6: [0, 5, 1], 3: [0, 1, 5] },
 };
-const CONTRAST = { aeolian: [5, 3, 2, 6], dorian: [3, 6, 4, 2], lydian: [1, 4, 5, 2], ionian: [3, 5, 4, 1] };
+const CONTRAST = { aeolian: [5, 3, 2, 6], dorian: [3, 6, 4, 2], lydian: [1, 4, 5, 2], ionian: [3, 5, 4, 1], phrygian: [1, 5, 3, 6] };
 
 export function defaultSettings(world = 'Folding City') {
   const w = WORLDS[world];
   return {
     world, key: w.key, mode: w.mode, bpm: w.bpm,
     refrainEvery: 150, density: 0.5, space: 0.5, brightness: 0.5,
-    length: 600, seed: 20261124,
+    length: 600, seed: 20261124, ...(w.set || {}),
   };
 }
 function normalize(S) {

@@ -79,7 +79,7 @@ keySel.addEventListener('change', () => { S.key = +keySel.value; changed(); });
 modeSel.addEventListener('change', () => { S.mode = modeSel.value; changed(); });
 $('#worldSeg').addEventListener('seg-change', (e) => {
   const w = e.detail.value; if (!(w in WORLDS) || w === S.world) return;
-  S.world = w; Object.assign(S, { key: WORLDS[w].key, mode: WORLDS[w].mode, bpm: WORLDS[w].bpm }); changed();
+  S.world = w; Object.assign(S, { key: WORLDS[w].key, mode: WORLDS[w].mode, bpm: WORLDS[w].bpm }, WORLDS[w].set || {}); changed();
 });
 $('#kitSeg').addEventListener('seg-change', (e) => {
   const k = e.detail.value; if (!(k in KITS) || k === kitName) return;
