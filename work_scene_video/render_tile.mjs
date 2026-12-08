@@ -14,14 +14,15 @@ const { chromium } = require('playwright');
 const REPO = '/Users/colemonroe/Projects/Ambientizer';
 const OUT_DIR = path.join(REPO, 'work_scene_video');
 const LOG_DIR = path.join(REPO, 'logs');
-const TILE_OUT = path.join(OUT_DIR, 'tile_120s.mp4');
+const TILE_OUT = process.env.TILE_OUT || path.join(OUT_DIR, 'tile_120s.mp4');
+const START = Number(process.env.START_FRAME || 0); // short test: START_FRAME=3300 renders only the tail
 const PORT = 5073; // dedicated test copy; never 5070 (Cole's live copy)
 const PERIOD = 120;
 const FPS = 30;
 const TOTAL_FRAMES = PERIOD * FPS; // 3600 frames -> exact 120.000 s
 const WORKERS = 4;
 const STALL_MS = 45000; // no frame piped for this long = stalled: log state, re-render missing frames
-const DEAD_MS = 240000; // no progress for this long = give up and exit nonzero (never hold the queue lock)
+const DEAD_MS = 120000; // no progress for this long = give up and exit nonzero (never hold the queue lock)
 const MAX_WINDOW = 18; // max buffered out-of-order frames (~66 MB RAM)
 
 fs.mkdirSync(OUT_DIR, { recursive: true });
@@ -152,7 +153,7 @@ async function main() {
       '-c:v', 'libx264',
       '-preset', 'slow',
       // constant quantizer with I = P = B, so the first frame of the next tile matches the last frame's quality (seam QC)
-      '-qp', '28',
+      '-qp', '16',  // was 28: at 28 every keyframe pulsed 0.9 vs 0.13 normal, which also failed the wrap seam (12-08)
       '-x264-params', 'ipratio=1.0:pbratio=1.0:aq-mode=0',
       '-g', '60',
       '-pix_fmt', 'yuv420p',
@@ -177,8 +178,9 @@ async function main() {
     // 5. Ordered in-memory pipe server straight to ffmpeg.stdin
     const pending = new Map();
     const waiters = [];
-    let nextToWrite = 0;
+    let nextToWrite = START;
     let lastProgress = Date.now();
+    let piped = 0;
     let rescuing = false;
     let flushing = false;
 
@@ -194,6 +196,7 @@ async function main() {
           if (!ffmpeg.stdin.write(buf)) {
             await new Promise((r) => ffmpeg.stdin.once('drain', r));
           }
+          piped = nextToWrite; lastProgress = Date.now();
           if (nextToWrite % 300 === 0 || nextToWrite === TOTAL_FRAMES) {
             const elapsed = ((Date.now() - tStart) / 1000).toFixed(1);
             const fpsEff = (nextToWrite / Math.max(0.1, (Date.now() - tStart) / 1000)).toFixed(1);
@@ -243,14 +246,15 @@ async function main() {
     // Watchdog: a frame that never arrives used to hang the whole job at 0% CPU (12-07, 5 h at 3300/3600).
     // On a stall, log the window state and re-render each missing frame on a fresh page; past DEAD_MS, fail.
     const watchdog = setInterval(async () => {
-      if (nextToWrite >= TOTAL_FRAMES || rescuing) return;
+      if (piped >= TOTAL_FRAMES && !flushing) return;
       const idle = Date.now() - lastProgress;
+      if (idle > 15000) log(`idle ${(idle / 1000).toFixed(0)}s next=${nextToWrite} piped=${piped} flushing=${flushing} rescuing=${rescuing} pending=${pending.size} waiters=${waiters.length} stdinBuffered=${ffmpeg.stdin.writableLength}`);
       if (idle > DEAD_MS) {
-        log(`DEAD: no progress for ${(idle / 1000).toFixed(0)}s at ${nextToWrite}/${TOTAL_FRAMES}; exiting`);
+        log(`DEAD: no frame piped for ${(idle / 1000).toFixed(0)}s at ${nextToWrite}/${TOTAL_FRAMES}; exiting`);
         try { ffmpeg.kill('SIGKILL'); } catch {}
         await cleanup(); process.exit(3);
       }
-      if (idle < STALL_MS) return;
+      if (idle < STALL_MS || rescuing || nextToWrite >= TOTAL_FRAMES) return;
       rescuing = true;
       try {
         const missing = [];
@@ -264,7 +268,7 @@ async function main() {
             const cv = document.getElementById('cv');
             window.__sceneRenderAt(i / fps);
             const rgba = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
-            await fetch(`${uploadBase}?i=${i}`, { method: 'POST', body: new Blob([rgba]) });
+            await fetch(`${uploadBase}?i=${i}`, { method: 'POST', body: rgba });
           }, { i, fps: FPS, uploadBase }).catch((e) => log(`rescue frame ${i} failed: ${e.message}`));
           log(`rescued frame ${i}`);
         }
@@ -276,27 +280,43 @@ async function main() {
       }
     }, 5000);
 
-    // 6. Launch all worker pages in parallel (interleaved indices i = w, w + WORKERS, ...)
-    const workersDone = Promise.all(pages.map((page, w) => page.evaluate(async ({ w, stride, total, fps, uploadBase }) => {
-      const cv = document.getElementById('cv');
-      const ctx = cv.getContext('2d');
-      for (let i = w; i < total; i += stride) {
-        window.__sceneRenderAt(i / fps);
-        const rgba = ctx.getImageData(0, 0, cv.width, cv.height).data;
-        const r = await fetch(`${uploadBase}?i=${i}`, {
-          method: 'POST',
-          body: new Blob([rgba]),
-        });
-        if (!r.ok) throw new Error(`Frame ${i} upload failed: ${r.status} ${await r.text()}`);
+    // 6. Workers render interleaved indices (i = START + w + k * WORKERS). Each upload is a 3.7 MB Blob, and
+    // Chromium keeps a page's Blobs in its blob store until the page goes away; the store filled and every upload
+    // stalled at frame ~3300 (12-07, twice; one page alone stalls at frame 582). So each worker opens a fresh page
+    // for every PAGE_FRAMES frames and closes it after. Raw typed-array bodies avoid the store but are 20x slower.
+    const PAGE_FRAMES = 100;
+    for (const pg of pages) await pg.close().catch(() => {});
+    const workersDone = Promise.all(Array.from({ length: WORKERS }, async (_, w) => {
+      const mine = [];
+      for (let i = START + w; i < TOTAL_FRAMES; i += WORKERS) mine.push(i);
+      for (let c = 0; c < mine.length; c += PAGE_FRAMES) {
+        const page = await context.newPage();
+        page.on('pageerror', (e) => pageErrors.push(`w${w} pageerror: ${e.message}`));
+        page.on('console', (m) => { if (m.type() === 'error') pageErrors.push(`w${w} console.error: ${m.text()}`); });
+        await page.goto(sceneUrl, { waitUntil: 'domcontentloaded' });
+        await page.waitForFunction(() => typeof window.__sceneRenderAt === 'function', null, { timeout: 20000 });
+        await page.evaluate(async ({ idx, fps, uploadBase }) => {
+          const cv = document.getElementById('cv');
+          const ctx = cv.getContext('2d');
+          for (const i of idx) {
+            window.__sceneRenderAt(i / fps);
+            const rgba = ctx.getImageData(0, 0, cv.width, cv.height).data;
+            const r = await fetch(`${uploadBase}?i=${i}`, { method: 'POST', body: new Blob([rgba]) });
+            if (!r.ok) throw new Error(`Frame ${i} upload failed: ${r.status} ${await r.text()}`);
+          }
+        }, { idx: mine.slice(c, c + PAGE_FRAMES), fps: FPS, uploadBase });
+        await page.close();
       }
-    }, { w, stride: WORKERS, total: TOTAL_FRAMES, fps: FPS, uploadBase })));
+    }));
     workersDone.catch((e) => log(`worker error (watchdog will rescue): ${e.message}`));
 
     // Wait for ordered flush to finish piping every last frame
     while (nextToWrite < TOTAL_FRAMES || flushing) {
       if (ffError) throw ffError;
       await flushOrdered();
-      if (nextToWrite < TOTAL_FRAMES) await new Promise((r) => setTimeout(r, 20));
+      // always yield to the event loop: when the last frame waits on ffmpeg's 'drain', flushOrdered() returns at once,
+      // and a microtask-only loop spun at 100% CPU forever, starving 'drain' and the watchdog (the 3300/3600 hang, 12-07 x3)
+      await new Promise((r) => setTimeout(r, 20));
     }
     if (ffError) throw ffError;
     clearInterval(watchdog);

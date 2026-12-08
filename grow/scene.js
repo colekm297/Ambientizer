@@ -15,6 +15,22 @@ const fmt = (t) => { t = Math.max(0, Math.round(t)); return `${Math.floor(t / 60
 const hash = (k, s) => { const v = Math.sin(k * 127.1 + s * 311.7) * 43758.5453; return v - Math.floor(v); };
 const mk = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
 
+// deterministic loop mode (?loop=120&t=0): no performance.now/Math.random during frames, periodic over LOOP_PERIOD
+const _urlParams = typeof location !== 'undefined' ? new URLSearchParams(location.search) : null;
+const _loopVal = _urlParams ? parseFloat(_urlParams.get('loop')) : NaN;
+const LOOP_PERIOD = Number.isFinite(_loopVal) && _loopVal > 0 ? _loopVal : 0;
+const LOOP_MODE = LOOP_PERIOD > 0;
+const _loopInitT = _urlParams ? parseFloat(_urlParams.get('t')) : NaN;
+const TAU = Math.PI * 2;
+const loopTau = (t) => {
+  if (!LOOP_MODE) return t;
+  let u = t % LOOP_PERIOD;
+  if (u < 0) u += LOOP_PERIOD;
+  if (u < 1e-9 || Math.abs(u - LOOP_PERIOD) < 1e-9) return 0;
+  return u;
+};
+const loopOmega = (rate) => (LOOP_MODE ? Math.max(1, Math.round((rate * LOOP_PERIOD) / TAU)) * (TAU / LOOP_PERIOD) : rate);
+
 // ------------------------------------------------------------ palette (late afternoon, dusk, deep dusk)
 const STOPS = [
   { top: [92, 106, 170], mid: [206, 150, 160], hor: [252, 204, 140], sun: [255, 236, 190], sun2: [255, 200, 156], glow: [255, 186, 108], far: [168, 132, 158], cliff: [106, 62, 74], lit: [240, 152, 98], near: [92, 50, 60], haze: [246, 196, 152], rim: [255, 208, 140], shade: [70, 44, 88] },
@@ -209,7 +225,7 @@ function defaultState() {
   return { time: 0.3, seed: 20261124, layer: 'sky', layers, custom: [] };
 }
 let st = defaultState();
-safe(() => {
+if (!LOOP_MODE) safe(() => {
   const saved = JSON.parse(localStorage.getItem('scene.current'));
   if (!saved) return;
   st.time = clamp(+saved.time || st.time, 0, 1); st.seed = (+saved.seed >>> 0) || st.seed;
@@ -222,7 +238,7 @@ safe(() => {
   }
   if (Array.isArray(saved.custom)) st.custom = saved.custom.filter((c) => c && typeof c.code === 'string' && c.box && typeof c.mask === 'string' && Array.isArray(c.params)).slice(0, 12).map((c) => ({ id: String(c.id), name: String(c.name || 'Element').slice(0, 24), show: c.show !== false, z: clamp(Math.round(+c.z), 0, 5) || 0, op: clamp(+c.op, 0, 1), request: String(c.request || ''), code: c.code, params: c.params, box: c.box, mask: c.mask }));
 });
-const persist = () => safe(() => localStorage.setItem('scene.current', JSON.stringify(st)));
+const persist = () => { if (!LOOP_MODE) safe(() => localStorage.setItem('scene.current', JSON.stringify(st))); };
 const layerDef = (id) => LAYERS.find((l) => l.id === id);
 const lseed = (id) => ((st.seed * 7 + LAYERS.findIndex((l) => l.id === id) * 1013) >>> 0);
 const mat = (id) => { const L = st.layers[id], [ax, ay] = ANCH[id], s = L.s; return { s, e: ax * (1 - s) + L.x * W, f: ay * (1 - s) + L.y * H }; };
@@ -664,11 +680,11 @@ let photoRev = 0, lastBuild = -1e9, settleAt = 0; // lastBuild: when the last re
 function renderAll(full) {
   const P = geo.P = palette(st.time);
   computeSuns(P);
-  const Ls = st.layers, J = JSON.stringify, now = performance.now(), fast = !full && now - lastBuild < 260;
+  const Ls = st.layers, J = JSON.stringify, now = LOOP_MODE ? 0 : performance.now(), fast = !LOOP_MODE && !full && now - lastBuild < 260;
   const lightK = J([st.time, st.seed, Ls.suns, photoRev]), airK = lightK + J([Ls.sky.x, Ls.sky.y, Ls.sky.s]);
   let tm = now, tmId = 'prep', changed = false, settled = false;
   const need = (id, key, px) => {
-    const n = performance.now(); buildMs[tmId] = +(n - tm).toFixed(1); tm = n; tmId = id;
+    const n = LOOP_MODE ? 0 : performance.now(); if (!LOOP_MODE) buildMs[tmId] = +(n - tm).toFixed(1); tm = n; tmId = id;
     const settle = px && builtQ[id] > 1 && (full || (now >= settleAt && !settled)); // one settle a frame, to spread the cost
     if (built[id] === key && !settle) return false;
     if (built[id] === key) settled = true;
@@ -685,16 +701,18 @@ function renderAll(full) {
     const r = mulberry32(lseed('sky') + 77); geo.stars = []; for (let i = 0; i < 170; i++) geo.stars.push({ x: r() * W, y: H * 0.5 * Math.pow(r(), 1.3), r: 0.5 + r() * 1.1 * (r() < 0.12 ? 1.8 : 1), ph: r() * 7, sp: 0.4 + r() * 1.6 });
   }
   if (need('suns', lightK)) { const x = clear(cache.suns); if (Ls.suns.show && photos.suns) drawPhoto(x, 'suns', mat('suns')); }
-  if (need('far', airK + J(Ls.far))) { const x = clear(cache.far), rx = clear(cache.farRim); geo.topFar.fill(H); if (Ls.far.show) { if (!photoOf('far')) drawFar(x, rx, P, Ls.far, lseed('far')); else drawPhoto(x, 'far', mat('far')); } }
+  if (need('far', airK + J(Ls.far))) { const x = clear(cache.far), rx = clear(cache.farRim); geo.topFar.fill(H); if (Ls.far.show) { if (!photoOf('far')) drawFar(x, rx, P, Ls.far, lseed('far')); else drawPhoto(x, 'far', mat('far')); } if (LOOP_MODE) loopPool = null; }
   if (need('cliff', airK + J(Ls.cliff), true)) { const x = clear(cache.cliff), rx = clear(cache.cliffRim); geo.cliffPoly = null; if (Ls.cliff.show) { if (!photoOf('cliff')) drawCliff(x, rx, P, Ls.cliff, lseed('cliff')); else drawPhoto(x, 'cliff', mat('cliff')); } }
-  if (need('near', airK + J(Ls.near), true)) { const x = clear(cache.near), rx = clear(cache.nearRim); geo.topNear.fill(H); if (Ls.near.show) { if (!photoOf('near')) drawNear(x, rx, P, Ls.near, lseed('near')); else drawPhoto(x, 'near', mat('near')); } }
-  if (need('air', lightK + J(Ls.air))) { const x = clear(cache.air); if (Ls.air.show && photos.air) drawPhoto(x, 'air', mat('air')); makeHaze(cache.hazeA, P, lseed('air') + 1, 'A'); makeHaze(cache.hazeB, P, lseed('air') + 2, 'B'); }
-  buildMs[tmId] = +(performance.now() - tm).toFixed(1);
-  if (changed) { lastBuild = performance.now(); settleAt = lastBuild + 300; }
+  if (need('near', airK + J(Ls.near), true)) { const x = clear(cache.near), rx = clear(cache.nearRim); geo.topNear.fill(H); if (Ls.near.show) { if (!photoOf('near')) drawNear(x, rx, P, Ls.near, lseed('near')); else drawPhoto(x, 'near', mat('near')); } if (LOOP_MODE) loopPool = null; }
+  if (need('air', lightK + J(Ls.air))) { const x = clear(cache.air); if (Ls.air.show && photos.air) drawPhoto(x, 'air', mat('air')); makeHaze(cache.hazeA, P, lseed('air') + 1, 'A'); makeHaze(cache.hazeB, P, lseed('air') + 2, 'B'); if (LOOP_MODE) loopPool = null; }
+  if (!LOOP_MODE) {
+    buildMs[tmId] = +(performance.now() - tm).toFixed(1);
+    if (changed) { lastBuild = performance.now(); settleAt = lastBuild + 300; }
+  }
   dirty = false;
 }
 // a half-size plate is waiting and the edits have stopped: time to redo it
-const needsSettle = () => (builtQ.cliff > 1 || builtQ.near > 1) && performance.now() >= settleAt;
+const needsSettle = () => !LOOP_MODE && (builtQ.cliff > 1 || builtQ.near > 1) && performance.now() >= settleAt;
 
 // ------------------------------------------------------------ simulation (fixed step, deterministic)
 const DT = 1 / 60;
@@ -752,8 +770,96 @@ function advance(tNow) {
   while (sim.t + DT <= tNow + 1e-9 && n++ < 120) simStep(DT);
 }
 
+// periodic analytical particle pool for LOOP_MODE: exact period LOOP_PERIOD, O(alive) random seek at any t
+let loopPool = null;
+function periodicNoise1(seed, periodCells) {
+  const r = mulberry32(seed >>> 0), M = Math.max(2, Math.round(periodCells)), v = new Float32Array(M);
+  for (let i = 0; i < M; i++) v[i] = r();
+  return (x) => {
+    const i = Math.floor(x), f = x - i, u = f * f * (3 - 2 * f);
+    const i0 = ((i % M) + M) % M, i1 = (i0 + 1) % M;
+    return lerp(v[i0], v[i1], u);
+  };
+}
+function buildLoopParticles() {
+  const A = st.layers.air;
+  if (!A.show) { loopPool = { buckets: [], numBuckets: 1, maxLife: 0 }; return; }
+  const r = mulberry32(1234);
+  const gustCells = Math.max(4, Math.round(0.32 * LOOP_PERIOD));
+  const gust = periodicNoise1(4242, gustCells);
+  const emitLoopX = (top, peak, t0) => {
+    for (let tries = 0; tries < 10; tries++) {
+      const x = r() * W, k = clamp(Math.round(x / 4), 0, top.length - 1);
+      if (top[k] >= H - 1) continue;
+      const g = 0.2 + 0.9 * sm(0.34, 0.74, gust(x * 0.0055 + (t0 / LOOP_PERIOD) * gustCells));
+      if (r() < (0.1 + peak[k]) * g) return k * 4;
+    }
+    return -1;
+  };
+  const numBuckets = Math.max(1, Math.ceil(LOOP_PERIOD));
+  const buckets = Array.from({ length: numBuckets }, () => []);
+  const amt = A.v.amount * 2, wind = 0.35 + A.v.wind * 1.3, lk = AIRLOOK[A.look % 3];
+  const steps = Math.max(1, Math.round(LOOP_PERIOD / DT)), stepDt = LOOP_PERIOD / steps;
+  let accN = 0, accF = 0, accM = 0, maxLife = 0;
+  for (let s = 0; s < steps; s++) {
+    const t0 = s * stepDt, bi = Math.floor(t0) % numBuckets, b = buckets[bi];
+    accN += 170 * amt * lk.sand * stepDt; accF += 90 * amt * lk.sand * stepDt; accM += 30 * amt * lk.mote * stepDt;
+    while (accN >= 1) {
+      accN--; if (!st.layers.near.show) continue;
+      const x0 = emitLoopX(geo.topNear, geo.peakNear, t0); if (x0 < 0) continue;
+      const y0 = geo.topNear[Math.round(x0 / 4)] - 1 - r() * 3, life = 1.0 + 1.8 * r();
+      if (life > maxLife) maxLife = life;
+      b.push({ k: 1, t0, x0, y0, vx0: -(70 + 110 * r()) * wind, vy0: -(1 + 12 * r()), life, s: 1.6 + 2.4 * r(), al: 0.2 + 0.35 * r(), ph: 0 });
+    }
+    while (accF >= 1) {
+      accF--; if (!st.layers.far.show) continue;
+      const x0 = emitLoopX(geo.topFar, geo.peakFar, t0); if (x0 < 0) continue;
+      const y0 = geo.topFar[Math.round(x0 / 4)] - 1 - r() * 2, life = 1.2 + 2 * r();
+      if (life > maxLife) maxLife = life;
+      b.push({ k: 0, t0, x0, y0, vx0: -(45 + 70 * r()) * wind, vy0: -(1 + 6 * r()), life, s: 1.1 + 1.5 * r(), al: 0.16 + 0.25 * r(), ph: 0 });
+    }
+    while (accM >= 1) {
+      accM--;
+      const x0 = W * (0.1 + 1.0 * r()), y0 = H * (0.5 + 0.5 * r()), life = 5 + 6 * r();
+      if (life > maxLife) maxLife = life;
+      b.push({ k: 2, t0, x0, y0, vx0: -(10 + 22 * r()) * wind, vy0: -(3 + 9 * r()), life, s: 1.2 + 2.4 * r(), al: 0.2 + 0.35 * r(), ph: r() * 6 });
+    }
+  }
+  loopPool = { buckets, numBuckets, maxLife };
+}
+function evalLoopParticles(tau) {
+  sim.parts.length = 0;
+  if (!loopPool || !loopPool.buckets.length || !st.layers.air.show) return;
+  const { buckets, numBuckets, maxLife } = loopPool;
+  const span = Math.min(numBuckets, Math.ceil(maxLife) + 2);
+  const bEnd = Math.floor(tau) % numBuckets;
+  const w1 = loopOmega(0.7), w2 = loopOmega(0.9), invDrag = 1 / 0.18;
+  for (let d = 0; d < span; d++) {
+    const arr = buckets[(bEnd - d + numBuckets * 2) % numBuckets];
+    for (let i = 0; i < arr.length; i++) {
+      const p = arr[i];
+      let a = tau - p.t0;
+      if (a < 0) a += LOOP_PERIOD;
+      if (a < 0 || a >= p.life) continue;
+      if (p.k === 2) {
+        const x = p.x0 + p.vx0 * a - (4 / w1) * (Math.cos(w1 * tau + p.ph) - Math.cos(w1 * p.t0 + p.ph));
+        if (x < -40 || x > W + 40) continue;
+        const y = p.y0 + p.vy0 * a + (3 / w2) * (Math.sin(w2 * tau + p.ph) - Math.sin(w2 * p.t0 + p.ph));
+        sim.parts.push({ k: 2, x, y, vx: p.vx0, vy: p.vy0, a, life: p.life, s: p.s, al: p.al });
+      } else {
+        const ex = Math.exp(-0.18 * a);
+        const x = p.x0 + p.vx0 * (1 - ex) * invDrag;
+        if (x < -40 || x > W + 40) continue;
+        const g = Math.max(0, a - 0.2);
+        const y = p.y0 + p.vy0 * a + 17 * g * g;
+        sim.parts.push({ k: p.k, x, y, vx: p.vx0 * ex, vy: p.vy0 + 34 * g, a, life: p.life, s: p.s, al: p.al });
+      }
+    }
+  }
+}
+
 // ------------------------------------------------------------ composite
-const cv = $('#cv'), cx = cv.getContext('2d');
+const cv = $('#cv'), cx = LOOP_MODE ? cv.getContext('2d', { willReadFrequently: true }) : cv.getContext('2d');
 // finish plates, built once: a vignette, and a film grain tile laid down as a repeating pattern at a new offset each tick
 const fin = (() => {
   const vig = mk(W, H), vx = vig.getContext('2d'), g = vx.createRadialGradient(W / 2, H * 0.52, H * 0.42, W / 2, H * 0.52, Math.hypot(W, H) * 0.54);
@@ -787,7 +893,7 @@ function drawParticles(ctx, kind, P) {
 }
 function composite() {
   if (dirty || needsSettle()) renderAll(manual);
-  const P = geo.P, Ls = st.layers, t = sim.t, lift = sim.lift, bx = cache.back.getContext('2d');
+  const P = geo.P, Ls = st.layers, t = LOOP_MODE ? loopTau(sim.t) : sim.t, lift = sim.lift, bx = cache.back.getContext('2d');
   // everything at the horizon and beyond goes to a back plate first, so heat shimmer can bend it without touching the foreground
   bx.setTransform(1, 0, 0, 1, 0, 0); bx.globalAlpha = 1; bx.globalCompositeOperation = 'source-over';
   bx.fillStyle = rgba(P.top); bx.fillRect(0, 0, W, H);
@@ -798,7 +904,7 @@ function composite() {
     if (sa > 0.01) {
       bx.save(); bx.globalCompositeOperation = 'lighter';
       for (const s of geo.stars) {
-        const a = sa * sm(0.5 * H, 0, s.y) * (0.7 + 0.3 * Math.sin(t * s.sp + s.ph)); if (a < 0.02) continue;
+        const a = sa * sm(0.5 * H, 0, s.y) * (0.7 + 0.3 * Math.sin(t * loopOmega(s.sp) + s.ph)); if (a < 0.02) continue;
         bx.fillStyle = `rgba(255,244,230,${a.toFixed(3)})`; bx.fillRect(s.x, s.y, s.r, s.r);
       }
       bx.restore();
@@ -806,11 +912,11 @@ function composite() {
   }
   ask.drawSlot(bx, 0, t);
   // suns: the bloom breathes a little, the disc does not
-  const sunsOn = Ls.suns.show && !photoOf('suns'), gl = Ls.suns.v.glow, breathe = 1 + 0.045 * Math.sin(t * 0.55) + 0.02 * Math.sin(t * 1.3 + 1.7), up = 1 + lift;
+  const sunsOn = Ls.suns.show && !photoOf('suns'), gl = Ls.suns.v.glow, breathe = 1 + 0.045 * Math.sin(t * loopOmega(0.55)) + 0.02 * Math.sin(t * loopOmega(1.3) + 1.7), up = 1 + lift;
   if (sunsOn) {
     bx.save(); bx.globalCompositeOperation = 'lighter';
     geo.suns.forEach((s, i) => {
-      const k = breathe * (i ? 1 + 0.03 * Math.sin(t * 0.7 + 2) : 1) * s.g;
+      const k = breathe * (i ? 1 + 0.03 * Math.sin(t * loopOmega(0.7) + 2) : 1) * s.g;
       drawBloom(bx, cache.bloom[i], s, s.r * (7 + 6 * gl) * (1 + 0.3 * (breathe - 1)), (0.3 + 0.45 * gl) * k * up);
     });
     bx.restore();
@@ -830,8 +936,8 @@ function composite() {
   ask.drawSlot(bx, 2, t);
   if (air.show) {
     drawParticles(bx, 0, P);
-    const off = (t * 7 * wind) % 1536;
-    bx.globalAlpha = clamp(hz, 0, 1); const y = 0.575 * H + 3 * Math.sin(t * 0.11);
+    const off = LOOP_MODE ? (((t / LOOP_PERIOD) * Math.max(1, Math.round((7 * wind * LOOP_PERIOD) / 1536)) * 1536) % 1536) : ((t * 7 * wind) % 1536);
+    bx.globalAlpha = clamp(hz, 0, 1); const y = 0.575 * H + 3 * Math.sin(t * loopOmega(0.11));
     bx.drawImage(cache.hazeA, -off, y); bx.drawImage(cache.hazeA, 1536 - off, y); bx.globalAlpha = 1;
   }
   // light scattered in the air between the eye and the far ground, strongest toward the sun
@@ -843,9 +949,10 @@ function composite() {
   const shim = 1 - 0.7 * P.night;
   if (shim > 0.05) {
     const y0 = Math.round(0.53 * H), y1 = Math.round(0.686 * H);
+    const wS1 = loopOmega(4.1), wS2 = loopOmega(6.3), wS3 = loopOmega(3.3);
     for (let y = y0; y < y1; y += 3) {
       const k = sm(y0, y1 - 16, y), A = shim * k * k;
-      const dy = A * (0.8 * Math.sin(y * 0.61 + t * 4.1) + 0.45 * Math.sin(y * 1.37 - t * 6.3)), dx = A * 0.7 * Math.sin(y * 0.83 + t * 3.3 + 1.7);
+      const dy = A * (0.8 * Math.sin(y * 0.61 + t * wS1) + 0.45 * Math.sin(y * 1.37 - t * wS2)), dx = A * 0.7 * Math.sin(y * 0.83 + t * wS3 + 1.7);
       cx.drawImage(cache.back, 0, y + dy, W, 3, dx, y, W, 3);
     }
   }
@@ -855,7 +962,7 @@ function composite() {
   ask.drawSlot(cx, 4, t);
   if (air.show) {
     drawParticles(cx, 1, P); drawParticles(cx, 2, P);
-    const off = (t * 11 * wind + 400) % 1536; cx.globalAlpha = clamp(hz * 0.8, 0, 1); const y = 0.8 * H;
+    const off = LOOP_MODE ? (((t / LOOP_PERIOD) * Math.max(1, Math.round((11 * wind * LOOP_PERIOD) / 1536)) * 1536 + 400) % 1536) : ((t * 11 * wind + 400) % 1536); cx.globalAlpha = clamp(hz * 0.8, 0, 1); const y = 0.8 * H;
     cx.drawImage(cache.hazeB, -off, y); cx.drawImage(cache.hazeB, 1536 - off, y); cx.globalAlpha = 1;
     cx.drawImage(cache.air, 0, 0);
   }
@@ -864,7 +971,8 @@ function composite() {
   // finish: vignette, then grain at 24 steps a second
   cx.drawImage(fin.vig, 0, 0);
   fin.pat = fin.pat || cx.createPattern(fin.grain, 'repeat');
-  const gi = Math.floor(t * 24), gox = (hash(gi, 3) * 512) | 0, goy = (hash(gi, 9) * 512) | 0;
+  const gSteps = LOOP_MODE ? Math.max(1, Math.round(LOOP_PERIOD * 24)) : 0;
+  const gi = LOOP_MODE ? (Math.floor((t / LOOP_PERIOD) * gSteps) % gSteps) : Math.floor(t * 24), gox = (hash(gi, 3) * 512) | 0, goy = (hash(gi, 9) * 512) | 0;
   cx.save(); cx.translate(-gox, -goy); cx.fillStyle = fin.pat; cx.fillRect(gox, goy, W, H); cx.restore();
   window.__sceneFrames = (window.__sceneFrames || 0) + 1;
 }
@@ -901,7 +1009,7 @@ function liftFrom(pos, active) {
 }
 
 // ------------------------------------------------------------ main loop
-let manual = false, t0 = performance.now() / 1000;
+let manual = LOOP_MODE, t0 = LOOP_MODE ? 0 : performance.now() / 1000;
 function frame() {
   if (!manual) {
     const playing = player.state === 'playing', pos = playing ? player.position : 0;
@@ -1068,6 +1176,21 @@ window.SceneTest = {
   photos, ask: ask.test, buildMs,
 };
 
+window.__sceneRenderAt = (t) => {
+  const tt = Number(t) || 0;
+  if (LOOP_MODE) {
+    manual = true;
+    if (dirty) renderAll(true);
+    if (!loopPool) buildLoopParticles();
+    const tau = loopTau(tt);
+    sim.t = tau; sim.lift = 0; sim.liftTarget = 0;
+    evalLoopParticles(tau);
+    composite();
+    return true;
+  }
+  return window.SceneTest.renderAt(tt);
+};
+
 // ------------------------------------------------------------ boot
 paintSeed(); paintLayerSeg();
 (function boot() {
@@ -1076,6 +1199,13 @@ paintSeed(); paintLayerSeg();
   const go = () => { if (segEl0.dsSeg) segEl0.dsSeg.select(idx); else document.querySelectorAll('#layerSeg .ds-seg__opt').forEach((b, k) => b.setAttribute('aria-checked', String(k === idx))); };
   setTimeout(go, 0);
 })();
-renderAll(); for (let i = 0; i < 360; i++) simStep(DT); t0 = performance.now() / 1000 - sim.t; buildPanel(); loadPhotos().catch(() => {});
-ensureKit().catch(() => {});
-requestAnimationFrame(frame);
+if (LOOP_MODE) {
+  renderAll(true);
+  buildLoopParticles();
+  buildPanel();
+  window.__sceneRenderAt(Number.isFinite(_loopInitT) ? _loopInitT : 0);
+} else {
+  renderAll(); for (let i = 0; i < 360; i++) simStep(DT); t0 = performance.now() / 1000 - sim.t; buildPanel(); loadPhotos().catch(() => {});
+  ensureKit().catch(() => {});
+  requestAnimationFrame(frame);
+}
