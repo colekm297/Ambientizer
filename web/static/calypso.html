@@ -60,7 +60,7 @@ TAKES.forEach(([id, name, desc, tag]) => {
     document.querySelectorAll("li").forEach(x => x.classList.remove("on"));
     li.classList.add("on");
     now.textContent = name;
-    a.src = `/api/audio/${id}?fmt=mp3`;
+    a.src = `api/audio/${id}?fmt=mp3`;
     a.addEventListener("loadedmetadata", () => { a.currentTime = Math.min(t, a.duration - 1); a.play(); }, { once: true });
     a.load();
   };

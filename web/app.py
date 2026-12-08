@@ -124,7 +124,7 @@ input{padding:.6rem .8rem;border-radius:8px;border:1px solid #2a3040;background:
 color:#cfd6e4;font-size:1rem;margin-bottom:.8rem;width:220px}
 button{padding:.6rem 1.4rem;border-radius:8px;border:none;background:#4a7dff;color:#fff;
 font-size:1rem;cursor:pointer}p.err{color:#ff7a7a;font-size:.85rem}</style></head>
-<body><form method="post" action="/login"><h2>Ambientizer</h2>
+<body><form method="post" action="login"><h2>Ambientizer</h2>
 {ERR}<input type="password" name="password" placeholder="Password" autofocus>
 <br><button type="submit">Enter</button></form></body></html>"""
 
@@ -145,13 +145,13 @@ def _password_gate():
 def login():
     from flask import session as _session, redirect
     if not ACCESS_PASSWORD:
-        return redirect("/")
+        return redirect("./")
     if request.method == "POST":
         supplied = request.form.get("password", "")
         if _hmac.compare_digest(supplied, ACCESS_PASSWORD):
             _session["authed"] = True
             _session.permanent = True
-            return redirect("/")
+            return redirect("./")
         time.sleep(1.0)  # slow brute force
         return _LOGIN_PAGE.replace("{ERR}", '<p class="err">Wrong password</p>'), 401
     return _LOGIN_PAGE.replace("{ERR}", "")
@@ -1847,16 +1847,16 @@ def api_status(job_id: str):
         "created_at": job["created_at"],
         "layers": layers_data,
         "root_key": config.root_key if config else "",
-        "visual_image_url": f"/api/visual/image/{job['job_id']}/view" if job.get("visual_image_path") else None,
+        "visual_image_url": f"api/visual/image/{job['job_id']}/view" if job.get("visual_image_path") else None,
         "visual_image_prompt": job.get("visual_image_prompt", ""),
-        "visual_clip_url": f"/api/visual/clip/{job['job_id']}/view" if job.get("visual_clip_path") else None,
+        "visual_clip_url": f"api/visual/clip/{job['job_id']}/view" if job.get("visual_clip_path") else None,
         "visual_clip_mode": job.get("visual_clip_mode"),
         "visual_active_tab": job.get("visual_active_tab"),
         "visual_clips": {
-            m: f"/api/visual/clip/{job['job_id']}/view?mode={m}"
+            m: f"api/visual/clip/{job['job_id']}/view?mode={m}"
             for m, p in (job.get("visual_clips") or {}).items() if p
         },
-        "brush_mask_url": f"/api/visual/brush-mask/{job['job_id']}/view" if job.get("brush_mask_path") else None,
+        "brush_mask_url": f"api/visual/brush-mask/{job['job_id']}/view" if job.get("brush_mask_path") else None,
         # Motion editor state for the Living Still tab. Restored verbatim into
         # the editor on track open so a page refresh doesn't blow away the user's
         # composition (and the per-layer masks that are keyed by layer index).
@@ -1865,9 +1865,9 @@ def api_status(job_id: str):
         "motion_intensity": job.get("motion_intensity"),
         "motion_loop_sec": job.get("motion_loop_sec"),
         "motion_prompt": job.get("motion_prompt", ""),
-        "custom_thumbnail_url": f"/api/thumbnail/{job['job_id']}/view" if job.get("custom_thumbnail_path") else None,
+        "custom_thumbnail_url": f"api/thumbnail/{job['job_id']}/view" if job.get("custom_thumbnail_path") else None,
         "thumbnail_design": job.get("thumbnail_design"),
-        "visual_video_url": f"/api/visual/video/{job['job_id']}/download" if job.get("visual_video_path") else None,
+        "visual_video_url": f"api/visual/video/{job['job_id']}/download" if job.get("visual_video_path") else None,
         "youtube_url": job.get("youtube_url"),
         "yt_title": job.get("yt_title", ""),
         "yt_description": job.get("yt_description", ""),
@@ -2053,7 +2053,7 @@ def submit_feedback(job_id: str):
         "status": "updated",
         "changes": changes_summary,
         "reasoning": reasoning,
-        "audio_url": f"/api/audio/{job_id}?t={time.time()}",
+        "audio_url": f"api/audio/{job_id}?t={time.time()}",
         "layers": _serialize_layers(revised_config),
     })
 
@@ -2408,7 +2408,7 @@ def layer_action(job_id: str):
     return jsonify({
         "status": "updated",
         "changes": change_desc,
-        "audio_url": f"/api/audio/{job_id}?t={time.time()}",
+        "audio_url": f"api/audio/{job_id}?t={time.time()}",
         "layers": _serialize_layers(config),
     })
 
@@ -2433,7 +2433,7 @@ def finalize(job_id: str):
         if resolved:
             return jsonify({
                 "status": "ready",
-                "download_url": f"/api/audio/{job_id}/download",
+                "download_url": f"api/audio/{job_id}/download",
             })
 
     try:
@@ -2465,7 +2465,7 @@ def finalize(job_id: str):
 
         return jsonify({
             "status": "ready",
-            "download_url": f"/api/audio/{job_id}/download",
+            "download_url": f"api/audio/{job_id}/download",
         })
 
     except Exception as e:
@@ -3082,7 +3082,7 @@ def auto_harmonize(job_id: str):
     return jsonify({
         "status": "harmonized",
         "root_key": config.root_key,
-        "audio_url": f"/api/audio/{job_id}?t={time.time()}",
+        "audio_url": f"api/audio/{job_id}?t={time.time()}",
         "layers": _serialize_layers(config),
     })
 
@@ -3163,7 +3163,7 @@ def export_extended(job_id: str):
             jobs[job_id]["extended_path"] = output_path
 
         _long_task_finish(job_id, "done", "Export complete", {
-            "download_url": f"/api/audio/{job_id}/extended",
+            "download_url": f"api/audio/{job_id}/extended",
             "duration_minutes": target_minutes,
         })
 
@@ -3256,9 +3256,9 @@ def api_history():
             "rating_note": j.get("rating_note", ""),
             "ai_score": j.get("ai_score"),
             "ai_character": j.get("ai_character"),
-            "visual_image_url": f"/api/visual/image/{j['job_id']}/view" if j.get("visual_image_path") else None,
-            "visual_clip_url": f"/api/visual/clip/{j['job_id']}/view" if j.get("visual_clip_path") else None,
-            "visual_video_url": f"/api/visual/video/{j['job_id']}/download" if j.get("visual_video_path") else None,
+            "visual_image_url": f"api/visual/image/{j['job_id']}/view" if j.get("visual_image_path") else None,
+            "visual_clip_url": f"api/visual/clip/{j['job_id']}/view" if j.get("visual_clip_path") else None,
+            "visual_video_url": f"api/visual/video/{j['job_id']}/download" if j.get("visual_video_path") else None,
             "youtube_url": j.get("youtube_url"),
         }
 
@@ -3433,7 +3433,7 @@ def preview_part(job_id: str, part_idx: int):
         audio.export(preview_path, format="wav")
         return jsonify({
             "status": "ready",
-            "audio_url": f"/api/parts/{job_id}/preview-audio/{part_idx}",
+            "audio_url": f"api/parts/{job_id}/preview-audio/{part_idx}",
             "duration_sec": len(audio) / 1000.0,
         })
     except Exception as e:
@@ -3578,7 +3578,7 @@ def generate_visual_image(job_id: str):
         _save_job(job_id)
 
         _long_task_finish(job_id, "done", "Image ready", {
-            "image_url": f"/api/visual/image/{job_id}/view?t={time.time()}",
+            "image_url": f"api/visual/image/{job_id}/view?t={time.time()}",
         })
 
     return _start_background_task(job_id, "image", "Generating scene image...", worker)
@@ -3614,7 +3614,7 @@ def upload_custom_image(job_id: str):
 
     return jsonify({
         "status": "ready",
-        "image_url": f"/api/visual/image/{job_id}/view?t={time.time()}",
+        "image_url": f"api/visual/image/{job_id}/view?t={time.time()}",
     })
 
 
@@ -3786,7 +3786,7 @@ def upload_layer_mask(job_id: str, layer_idx: int):
         jobs[job_id]["layer_masks"] = lm
     _save_job(job_id)
     return jsonify({"status": "ready", "layer_idx": layer_idx,
-                    "mask_url": f"/api/visual/layer-mask/{job_id}/{layer_idx}/view?t={int(time.time())}"})
+                    "mask_url": f"api/visual/layer-mask/{job_id}/{layer_idx}/view?t={int(time.time())}"})
 
 
 @app.route("/api/visual/layer-mask/<job_id>/<int:layer_idx>", methods=["DELETE"])
@@ -3908,7 +3908,7 @@ def list_layer_masks(job_id: str):
         if not p or not os.path.exists(p):
             continue
         items.append({"layer_idx": int(k),
-                      "mask_url": f"/api/visual/layer-mask/{job_id}/{int(k)}/view?t={int(time.time())}"})
+                      "mask_url": f"api/visual/layer-mask/{job_id}/{int(k)}/view?t={int(time.time())}"})
     return jsonify({"layer_masks": items})
 
 
@@ -3953,7 +3953,7 @@ def segment_point(job_id: str):
         with jobs_lock:
             jobs[job_id]["sam_preview_path"] = preview_path
         _long_task_finish(job_id, "done", "Region segmented", {
-            "mask_url": f"/api/visual/sam-mask/{job_id}/view?t={time.time()}",
+            "mask_url": f"api/visual/sam-mask/{job_id}/view?t={time.time()}",
             "mode": mode,
         })
 
@@ -3993,8 +3993,8 @@ def _living_still_to_payload(job_id: str, s: dict) -> dict:
         "favorite": bool(s.get("favorite", False)),
         "duration_sec": s.get("duration_sec"),
         "has_mask": bool(s.get("mask_path") and os.path.exists(s["mask_path"])),
-        "video_url": f"/api/visual/saved-still/{job_id}/{sid}/video",
-        "thumb_url": f"/api/visual/saved-still/{job_id}/{sid}/thumb",
+        "video_url": f"api/visual/saved-still/{job_id}/{sid}/video",
+        "thumb_url": f"api/visual/saved-still/{job_id}/{sid}/thumb",
     }
 
 
@@ -4172,7 +4172,7 @@ def restore_living_still_mask(job_id: str, still_id: str):
             return jsonify({"error": f"Could not restore mask: {e}"}), 500
         job["brush_mask_path"] = active_mask
     _save_job(job_id)
-    return jsonify({"ok": True, "brush_mask_url": f"/api/visual/brush-mask/{job_id}/view?t={int(time.time())}"})
+    return jsonify({"ok": True, "brush_mask_url": f"api/visual/brush-mask/{job_id}/view?t={int(time.time())}"})
 
 
 @app.route("/api/visual/saved-still/<job_id>/<still_id>/video")
@@ -4264,7 +4264,7 @@ def api_thumbnail_previews(job_id: str):
                 title_scale=title_scale, sub_scale=sub_scale,
                 scrim_opacity=scrim_opacity)
             out.append({"style": style, "label": thumbnail_maker.STYLES[style].get("label", style),
-                        "url": f"/static/_thumbs/{fname}?t={time.time()}"})
+                        "url": f"static/_thumbs/{fname}?t={time.time()}"})
         except Exception as e:
             print(f"  [thumbnail] {style} failed: {e}", flush=True)
     return jsonify({"previews": out, "hook": hook, "subtitle": subtitle,
@@ -4312,7 +4312,7 @@ def api_thumbnail_set(job_id: str):
                                             "title_scale": title_scale, "sub_scale": sub_scale,
                                             "scrim_opacity": scrim_opacity}
     _save_job(job_id)
-    return jsonify({"status": "set", "thumbnail_url": f"/api/thumbnail/{job_id}/view?t={time.time()}"})
+    return jsonify({"status": "set", "thumbnail_url": f"api/thumbnail/{job_id}/view?t={time.time()}"})
 
 
 @app.route("/api/thumbnail/<job_id>/view")
@@ -4628,7 +4628,7 @@ def generate_visual_clip(job_id: str):
         _store_clip(job_id, mode, clip_path)
 
         _long_task_finish(job_id, "done", "Clip ready", {
-            "clip_url": f"/api/visual/clip/{job_id}/view?t={time.time()}",
+            "clip_url": f"api/visual/clip/{job_id}/view?t={time.time()}",
             "mode": mode,
         })
 
@@ -4662,7 +4662,7 @@ def upload_custom_video(job_id: str):
 
     return jsonify({
         "status": "ready",
-        "clip_url": f"/api/visual/clip/{job_id}/view?t={time.time()}",
+        "clip_url": f"api/visual/clip/{job_id}/view?t={time.time()}",
         "mode": "upload",
     })
 
@@ -4699,7 +4699,7 @@ def extend_visual_clip(job_id: str):
         _update_active_clip(job_id, extended_path, "extended")
 
         _long_task_finish(job_id, "done", "Clip extended", {
-            "clip_url": f"/api/visual/clip/{job_id}/view?t={time.time()}",
+            "clip_url": f"api/visual/clip/{job_id}/view?t={time.time()}",
             "mode": "extended",
         })
 
@@ -4742,7 +4742,7 @@ def slow_visual_clip(job_id: str):
         _save_job(job_id)
         return jsonify({
             "status": "done",
-            "clip_url": f"/api/visual/clip/{job_id}/view?t={time.time()}",
+            "clip_url": f"api/visual/clip/{job_id}/view?t={time.time()}",
             "mode": "original",
             "speed": 1.0,
         })
@@ -4765,7 +4765,7 @@ def slow_visual_clip(job_id: str):
         _update_active_clip(job_id, slowed_path, "slowed")
 
         _long_task_finish(job_id, "done", "Speed applied", {
-            "clip_url": f"/api/visual/clip/{job_id}/view?t={time.time()}",
+            "clip_url": f"api/visual/clip/{job_id}/view?t={time.time()}",
             "mode": "slowed",
             "speed": speed,
         })
@@ -4799,7 +4799,7 @@ def boomerang_visual_clip(job_id: str):
         _update_active_clip(job_id, boom_path, "boomerang")
 
         _long_task_finish(job_id, "done", "Boomerang loop created", {
-            "clip_url": f"/api/visual/clip/{job_id}/view?t={time.time()}",
+            "clip_url": f"api/visual/clip/{job_id}/view?t={time.time()}",
             "mode": "boomerang",
         })
 
@@ -4852,7 +4852,7 @@ def select_clip_mode(job_id: str):
     _save_job(job_id)
     return jsonify({
         "has_clip": has,
-        "clip_url": f"/api/visual/clip/{job_id}/view?mode={mode}&t={time.time()}" if has else None,
+        "clip_url": f"api/visual/clip/{job_id}/view?mode={mode}&t={time.time()}" if has else None,
         "mode": mode,
     })
 
@@ -5079,7 +5079,7 @@ def export_visual_video(job_id: str):
         _save_job(job_id)
 
         _long_task_finish(job_id, "done", "Export complete", {
-            "download_url": f"/api/visual/video/{job_id}/download",
+            "download_url": f"api/visual/video/{job_id}/download",
             "duration_minutes": target_minutes if target_minutes > 0 else loop_duration_sec / 60,
         })
 
@@ -5134,7 +5134,7 @@ def intro_preview(job_id: str):
             os.remove(tmp_src)
         except OSError:
             pass
-        return jsonify({"preview_url": f"/api/visual/intro-preview/{job_id}/file"})
+        return jsonify({"preview_url": f"api/visual/intro-preview/{job_id}/file"})
     except Exception as e:
         import traceback
         traceback.print_exc()
@@ -5731,8 +5731,8 @@ def api_distribute_catalog():
                 "created_at": j.get("created_at", ""),
                 "favorite": j.get("favorite", False),
                 "youtube_url": j.get("youtube_url"),
-                "visual_image_url": f"/api/visual/image/{j['job_id']}/view" if j.get("visual_image_path") else None,
-                "visual_video_url": f"/api/visual/video/{j['job_id']}/download" if j.get("visual_video_path") else None,
+                "visual_image_url": f"api/visual/image/{j['job_id']}/view" if j.get("visual_image_path") else None,
+                "visual_video_url": f"api/visual/video/{j['job_id']}/download" if j.get("visual_video_path") else None,
                 "shorts_total": len(shorts_list),
                 "shorts_published": shorts_published,
                 "has_ads_brief": bool(j.get("ads_brief_md")),
@@ -5757,7 +5757,7 @@ def api_shorts_list(job_id: str):
     for s in shorts:
         out.append({
             **{k: v for k, v in s.items() if k != "video_path"},
-            "preview_url": f"/api/distribute/shorts/{s['short_id']}/preview"
+            "preview_url": f"api/distribute/shorts/{s['short_id']}/preview"
                            if s.get("video_path") and os.path.exists(s["video_path"]) else None,
             "parent_youtube_url": parent_url,
         })

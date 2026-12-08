@@ -17,15 +17,15 @@
 </style>
 </head>
 <body>
-<a href="/" style="display:inline-block;margin-bottom:10px;font-size:1rem">&larr; Back to the app</a>
+<a href="./" style="display:inline-block;margin-bottom:10px;font-size:1rem">&larr; Back to the app</a>
 <h1>Drafts</h1>
 {% for r in rows %}
 <div class="row">
   <div class="song">{{ r.song }}</div>
   <div class="video">{{ r.video_title }}</div>
-  {% if r.chosen_id %}<div class="video">Chosen version: <a href="/#job={{ r.chosen_id }}">{{ r.chosen }}</a></div>{% endif %}
+  {% if r.chosen_id %}<div class="video">Chosen version: <a href="./#job={{ r.chosen_id }}">{{ r.chosen }}</a></div>{% endif %}
   <div class="links">
-    <a href="/#job={{ r.job_id }}">Open song</a>
+    <a href="./#job={{ r.job_id }}">Open song</a>
     <a href="{{ r.url }}" target="_blank" rel="noopener">YouTube</a>
     <span class="meta">{{ r.status }}, {{ r.at }}, {{ r.job_id }}</span>
   </div>

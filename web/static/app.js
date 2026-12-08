@@ -353,7 +353,7 @@
         <p class="canvas-empty-sub">Claude is composing the sections from your prompt.</p></div>`;
     if (btnPlanSections) btnPlanSections.disabled = true;
     try {
-      const res = await fetch("/api/compose-plan", {
+      const res = await fetch("api/compose-plan", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ prompt, music_length: parseFloat(musicLengthEl.value) || 10,
                                mood_dials: getMoodDials() }),
@@ -418,7 +418,7 @@
       setTimeout(() => creditRefreshBtn.classList.remove("spinning"), 600);
     }
     try {
-      const r = await fetch("/api/credits");
+      const r = await fetch("api/credits");
       if (!r.ok) throw new Error("API error");
       const d = await r.json();
       _lastBalance = d;
@@ -460,7 +460,7 @@
     const el = document.getElementById("gemini-usage-text");
     if (!el) return;
     try {
-      const r = await fetch("/api/gemini-usage");
+      const r = await fetch("api/gemini-usage");
       if (!r.ok) return;
       const d = await r.json();
       const rpmPct = d.rpm_limit > 0 ? (d.rpm_used / d.rpm_limit * 100) : 0;
@@ -994,7 +994,7 @@
 
     window._seedIdea = raw;  // the world/idea the user typed, before Enhance rewrites the box
     try {
-      const res = await fetch("/api/enhance-prompt", {
+      const res = await fetch("api/enhance-prompt", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         signal: _enhanceAbort.signal,
@@ -1086,7 +1086,7 @@
       refAnalysisPanel.classList.add("hidden");
 
       try {
-        const res = await fetch("/api/analyze-reference", {
+        const res = await fetch("api/analyze-reference", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -1208,7 +1208,7 @@
         genBody.reference_analysis = _lastRefAnalysis;
       }
       console.log("[Generate] Sending:", JSON.stringify({mode: genBody.mode, approach: genBody.approach, planner_mode: genBody.planner_mode, music_generation_mode: genBody.music_generation_mode, stem_separation: genBody.stem_separation, has_plan: !!genBody.layer_plan, use_reference: !!genBody.reference_url, has_reference_analysis: !!genBody.reference_analysis}));
-      let res = await fetch("/api/generate", {
+      let res = await fetch("api/generate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(genBody),
@@ -1227,7 +1227,7 @@
           return;
         }
         genBody.force_copyright = true;
-        res = await fetch("/api/generate", {
+        res = await fetch("api/generate", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(genBody),
@@ -1254,7 +1254,7 @@
 
     pollInterval = setInterval(async () => {
       try {
-        const res = await fetch(`/api/status/${jobId}`);
+        const res = await fetch(`api/status/${jobId}`);
         const data = await res.json();
         updateProgress(data);
 
@@ -1304,7 +1304,7 @@
     progressMessage.textContent = "Stems separating in background, you can listen now";
     stemPollInterval = setInterval(async () => {
       try {
-        const res = await fetch(`/api/status/${jobId}`);
+        const res = await fetch(`api/status/${jobId}`);
         const data = await res.json();
         if (data.stems_status === "ready" && data.stems) {
           clearInterval(stemPollInterval);
@@ -1411,7 +1411,7 @@
       stopGenerationBtn.disabled = true;
       stopGenerationBtn.textContent = "Stopping...";
       try {
-        const res = await fetch(`/api/cancel/${currentJobId}`, { method: "POST" });
+        const res = await fetch(`api/cancel/${currentJobId}`, { method: "POST" });
         const data = await res.json();
         if (data.error) throw new Error(data.error);
         progressStage.textContent = "Stopped";
@@ -1734,7 +1734,7 @@
     const loadPromises = layersWithAudio.map(l => {
       // full_mix_url lets us play the whole-track mix (unified tracks) through
       // Web Audio — the path proven to actually output sound on iOS.
-      const url = l.full_mix_url || `/api/audio/${jobId}/layer/${encodeURIComponent(l.name)}`;
+      const url = l.full_mix_url || `api/audio/${jobId}/layer/${encodeURIComponent(l.name)}`;
       return mixer.addLayer(l.name, url, {
         volume_db: l.volume_db,
         pan: l.pan || 0,
@@ -1937,7 +1937,7 @@
     audioPlayer.onpause = () => { iconPlay.classList.remove("hidden"); iconPause.classList.add("hidden"); };
     // ALWAYS serve the loop DOUBLED (loop=2) so the seam sits at the midpoint and
     // can be auditioned — local OR remote. MP3 (small, proxy-safe) is fine on both.
-    audioPlayer.src = `/api/audio/${jobId}?t=${Date.now()}&fmt=mp3&loop=2`;
+    audioPlayer.src = `api/audio/${jobId}?t=${Date.now()}&fmt=mp3&loop=2`;
     audioPlayer.volume = getSavedMasterVolume();
     audioPlayer.load();
     _ensureElementAudioGraph();
@@ -2423,7 +2423,7 @@
       const pairs = mixer._alternates.map(a => ({
         layer_a: a.a, layer_b: a.b, cycle_sec: a.cycle, xfade_sec: a.xfade,
       }));
-      fetch(`/api/alternate-pairs/${currentJobId}`, {
+      fetch(`api/alternate-pairs/${currentJobId}`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ pairs }),
       }).catch(() => {});
@@ -2569,7 +2569,7 @@
       if (!currentJobId) return;
       const params = { start_sec: startSec, end_sec: endSec };
       if (repeatEvery !== undefined) params.repeat_every_sec = repeatEvery;
-      fetch(`/api/layer-action/${currentJobId}`, {
+      fetch(`api/layer-action/${currentJobId}`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "update_params", layer_name: name, params }),
       }).catch(() => {});
@@ -2677,7 +2677,7 @@
     container.classList.add("hidden");
 
     try {
-      const res = await fetch(`/api/suggest-layers/${currentJobId}`, { method: "POST" });
+      const res = await fetch(`api/suggest-layers/${currentJobId}`, { method: "POST" });
       const data = await res.json();
       if (data.error) { addChatMessage("system", `Suggest error: ${data.error}`); return; }
 
@@ -2707,7 +2707,7 @@
           btn.disabled = true;
           btn.textContent = "Adding...";
           try {
-            const res = await fetch(`/api/layer-action/${currentJobId}`, {
+            const res = await fetch(`api/layer-action/${currentJobId}`, {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ action: "add", name: btn.dataset.sname, layer_type: btn.dataset.stype, prompt: btn.dataset.sprompt }),
@@ -2719,7 +2719,7 @@
               if (data.layers) renderLayers(data.layers);
               const newLayer = (data.layers || []).find(l => l.name === btn.dataset.sname);
               if (mixer && newLayer && newLayer.has_audio) {
-                const url = `/api/audio/${currentJobId}/layer/${encodeURIComponent(btn.dataset.sname)}?t=${Date.now()}`;
+                const url = `api/audio/${currentJobId}/layer/${encodeURIComponent(btn.dataset.sname)}?t=${Date.now()}`;
                 mixer.addLayer(btn.dataset.sname, url, { volume_db: newLayer.volume_db || -6 }).catch(err => {
                   console.error(`Failed to load new layer "${btn.dataset.sname}":`, err);
                   addChatMessage("system", `Warning: layer added but audio failed to load. Try regenerating.`);
@@ -2745,7 +2745,7 @@
     const btn = document.getElementById("detect-keys-btn");
     if (btn) { btn.disabled = true; btn.textContent = "Analyzing..."; }
     try {
-      const res = await fetch(`/api/detect-keys/${currentJobId}`, { method: "POST" });
+      const res = await fetch(`api/detect-keys/${currentJobId}`, { method: "POST" });
       const data = await res.json();
       if (data.error) { addChatMessage("system", `Key detection error: ${data.error}`); return; }
       if (data.root_key) currentRootKey = data.root_key;
@@ -2767,7 +2767,7 @@
     const btn = document.getElementById("auto-harmonize-btn");
     if (btn) { btn.disabled = true; btn.textContent = "Harmonizing..."; }
     try {
-      const res = await fetch(`/api/auto-harmonize/${currentJobId}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ root_key: currentRootKey || "" }) });
+      const res = await fetch(`api/auto-harmonize/${currentJobId}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ root_key: currentRootKey || "" }) });
       const data = await res.json();
       if (data.error) { addChatMessage("system", `Harmonize error: ${data.error}`); }
       else {
@@ -2833,7 +2833,7 @@
     if (!params || !currentJobId) return;
     delete pendingSliderUpdates[layerName];
     try {
-      await fetch(`/api/layer-action/${currentJobId}`, {
+      await fetch(`api/layer-action/${currentJobId}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "update_params", layer_name: layerName, params }),
@@ -2848,7 +2848,7 @@
     const card = layersList.querySelector(`[data-layer-name="${layerName}"]`);
     if (card) card.classList.add("layer-loading");
     try {
-      const res = await fetch(`/api/layer-action/${currentJobId}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "update_params", layer_name: layerName, params }) });
+      const res = await fetch(`api/layer-action/${currentJobId}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "update_params", layer_name: layerName, params }) });
       const data = await res.json();
       if (card) card.classList.remove("layer-loading");
       if (data.error) addChatMessage("system", `Error: ${data.error}`);
@@ -2865,7 +2865,7 @@
     if (card) card.classList.add("layer-loading");
     addChatMessage("user", `Regenerate "${layerName}": ${prompt}`);
     try {
-      const res = await fetch(`/api/layer-action/${currentJobId}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "regenerate_with_prompt", layer_name: layerName, prompt, layer_type: newType }) });
+      const res = await fetch(`api/layer-action/${currentJobId}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "regenerate_with_prompt", layer_name: layerName, prompt, layer_type: newType }) });
       const data = await res.json();
       if (data.error) addChatMessage("system", `Error: ${data.error}`);
       else {
@@ -2873,7 +2873,7 @@
         if (data.layers) renderLayers(data.layers);
         const regenLayer = (data.layers || []).find(l => l.name === layerName);
         if (mixer && regenLayer && regenLayer.has_audio) {
-          const url = `/api/audio/${currentJobId}/layer/${encodeURIComponent(layerName)}?t=${Date.now()}`;
+          const url = `api/audio/${currentJobId}/layer/${encodeURIComponent(layerName)}?t=${Date.now()}`;
           if (mixer.hasLayer(layerName)) {
             mixer.reloadLayer(layerName, url).catch(err => {
               console.error(`Failed to reload layer "${layerName}":`, err);
@@ -2917,7 +2917,7 @@
       if (card) card.classList.add("layer-loading");
       addChatMessage("system", `Creating variation "${varName}" from "${layerName}"...`);
       try {
-        const res = await fetch(`/api/layer-action/${currentJobId}`, {
+        const res = await fetch(`api/layer-action/${currentJobId}`, {
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ action: "add", name: varName, layer_type: srcLayer.layer_type, prompt: srcLayer.elevenlabs_prompt }),
         });
@@ -2928,7 +2928,7 @@
           if (data.layers) renderLayers(data.layers);
           const newLayer = (data.layers || []).find(l => l.name === varName);
           if (mixer && newLayer && newLayer.has_audio) {
-            const url = `/api/audio/${currentJobId}/layer/${encodeURIComponent(varName)}?t=${Date.now()}`;
+            const url = `api/audio/${currentJobId}/layer/${encodeURIComponent(varName)}?t=${Date.now()}`;
             mixer.addLayer(varName, url, { volume_db: newLayer.volume_db || -6 }).catch(err => {
               console.error(`Failed to load variation "${varName}":`, err);
               addChatMessage("system", `Warning: variation added but audio failed to load.`);
@@ -2948,7 +2948,7 @@
       // Sync to server in background
       const body = { action, layer_name: layerName };
       if (action === "unmute") body.restore_volume = -12.0;
-      fetch(`/api/layer-action/${currentJobId}`, {
+      fetch(`api/layer-action/${currentJobId}`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       }).then(r => r.json()).then(data => {
@@ -2964,7 +2964,7 @@
     const targetCard = layersList.querySelector(`[data-action="${action}"][data-layer="${layerName}"]`);
     if (targetCard) { const card = targetCard.closest(".layer-card"); if (card) card.classList.add("layer-loading"); }
     try {
-      const res = await fetch(`/api/layer-action/${currentJobId}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const res = await fetch(`api/layer-action/${currentJobId}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const data = await res.json();
       if (data.error) addChatMessage("system", `Error: ${data.error}`);
       else {
@@ -3000,7 +3000,7 @@
     const submitBtn = document.getElementById("add-layer-submit");
     submitBtn.disabled = true; submitBtn.textContent = "Generating...";
     try {
-      const res = await fetch(`/api/layer-action/${currentJobId}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "add", name, layer_type: layerType, prompt }) });
+      const res = await fetch(`api/layer-action/${currentJobId}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "add", name, layer_type: layerType, prompt }) });
       const data = await res.json();
       if (data.error) addChatMessage("system", `Error: ${data.error}`);
       else {
@@ -3008,7 +3008,7 @@
         if (data.layers) renderLayers(data.layers);
         const newLayer = (data.layers || []).find(l => l.name === name);
         if (mixer && newLayer && newLayer.has_audio) {
-          const url = `/api/audio/${currentJobId}/layer/${encodeURIComponent(name)}?t=${Date.now()}`;
+          const url = `api/audio/${currentJobId}/layer/${encodeURIComponent(name)}?t=${Date.now()}`;
           mixer.addLayer(name, url, { volume_db: newLayer.volume_db || -6 }).catch(err => {
             console.error(`Failed to load new layer "${name}":`, err);
             addChatMessage("system", `Warning: layer added but audio failed to load. Try regenerating.`);
@@ -3053,7 +3053,7 @@
     addChatMessage("user", text);
     addStatusMessage("Applying changes...");
     try {
-      const res = await fetch(`/api/feedback/${currentJobId}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ feedback: text }) });
+      const res = await fetch(`api/feedback/${currentJobId}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ feedback: text }) });
       const data = await res.json();
       removeActiveStatus();
       if (data.error) addChatMessage("system", `Error: ${data.error}`);
@@ -3083,7 +3083,7 @@
       const wasPlaying = mixer && mixer.playing;
       if (mixer && mixer.playing) mixer.pause();
       // Clear the cached loop files on the server.
-      const res = await fetch(`/api/audio/${jobId}/reprep`, { method: "POST" });
+      const res = await fetch(`api/audio/${jobId}/reprep`, { method: "POST" });
       const out = await res.json();
       if (out.error) throw new Error(out.error);
       console.log(`[Reprep] Cleared ${out.deleted} cached loop file(s) for job ${jobId}`);
@@ -3109,7 +3109,7 @@
   async function finalizeAndDownload(jobId) {
     btnDownload.disabled = true; btnDownload.textContent = "Mastering...";
     try {
-      const res = await fetch(`/api/finalize/${jobId}`, { method: "POST" });
+      const res = await fetch(`api/finalize/${jobId}`, { method: "POST" });
       const data = await res.json();
       if (data.error) alert("Failed: " + data.error);
       else window.location.href = data.download_url;
@@ -3136,7 +3136,7 @@
       progressEl: extendedProgress,
       progressTextEl: extendedProgressText,
       stopBtn: extendedStopBtn,
-      startRequest: () => fetch(`/api/export-extended/${currentJobId}`, {
+      startRequest: () => fetch(`api/export-extended/${currentJobId}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ target_minutes: minutes }),
@@ -3166,7 +3166,7 @@
     aiFeedbackResult.classList.add("hidden");
 
     try {
-      const res = await fetch(`/api/ai-feedback/${currentJobId}`, { method: "POST" });
+      const res = await fetch(`api/ai-feedback/${currentJobId}`, { method: "POST" });
       const data = await res.json();
       if (data.error) {
         addChatMessage("system", `AI Feedback error: ${data.error}`);
@@ -3333,7 +3333,7 @@
   async function saveParts() {
     if (!currentJobId) return;
     try {
-      await fetch(`/api/parts/${currentJobId}`, {
+      await fetch(`api/parts/${currentJobId}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ parts: currentParts }),
@@ -3344,7 +3344,7 @@
   async function loadParts() {
     if (!currentJobId) return;
     try {
-      const res = await fetch(`/api/parts/${currentJobId}`);
+      const res = await fetch(`api/parts/${currentJobId}`);
       const data = await res.json();
       currentParts = data.parts || [];
       renderParts();
@@ -3356,7 +3356,7 @@
     const btn = partsList.querySelector(`.part-preview-btn[data-pidx="${idx}"]`);
     if (btn) { btn.disabled = true; btn.textContent = "Rendering..."; }
     try {
-      const res = await fetch(`/api/parts/${currentJobId}/preview/${idx}`, { method: "POST" });
+      const res = await fetch(`api/parts/${currentJobId}/preview/${idx}`, { method: "POST" });
       const data = await res.json();
       if (data.error) { addChatMessage("system", `Part preview error: ${data.error}`); }
       else {
@@ -3401,7 +3401,7 @@
     btnStitchParts.textContent = "Stitching...";
 
     try {
-      const res = await fetch(`/api/parts/${currentJobId}/stitch`, {
+      const res = await fetch(`api/parts/${currentJobId}/stitch`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -3426,7 +3426,7 @@
 
   async function refreshHistory() {
     try {
-      const res = await fetch("/api/history");
+      const res = await fetch("api/history");
       _historyCache = await res.json();
       _renderHistoryDropdown();
       if (!libraryOverlay.classList.contains("hidden")) {
@@ -3738,7 +3738,7 @@
       const isRated = favStars.dataset.rated === "1";
       const rating = (isRated && val === cur) ? null : val;  // tap the current value again to clear
       try {
-        const r = await fetch(`/api/favorite/${jobId}`, {
+        const r = await fetch(`api/favorite/${jobId}`, {
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ rating }),
         });
@@ -3774,7 +3774,7 @@
       const jobId = favStars.dataset.jobId;
       if (!jobId) return;
       try {
-        const r = await fetch(`/api/favorite/${jobId}`, {
+        const r = await fetch(`api/favorite/${jobId}`, {
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ note: noteText.value }),
         });
@@ -3791,7 +3791,7 @@
   setInterval(async () => {
     if (document.hidden) return;
     try {
-      const res = await fetch("/api/history");
+      const res = await fetch("api/history");
       const fresh = await res.json();
       const sig = (l) => l.map((j) => `${j.job_id}:${j.status}:${j.rating}:${j.rated ? 1 : 0}`).join("|");
       if (sig(fresh) === sig(_historyCache)) return;
@@ -3813,7 +3813,7 @@
 
   async function viewJob(jobId, autoplay = true) {
     try {
-      const res = await fetch(`/api/status/${jobId}`);
+      const res = await fetch(`api/status/${jobId}`);
       const data = await res.json();
       if (data.prompt) { promptEl.value = data.prompt; window._autogrowPrompt && window._autogrowPrompt(); }
       // Restore the ElevenLabs method + composition timeline this track was made with.
@@ -3908,7 +3908,7 @@
   async function cancelLongTask(jobId) {
     if (!jobId) return;
     try {
-      await fetch(`/api/cancel-task/${jobId}`, { method: "POST" });
+      await fetch(`api/cancel-task/${jobId}`, { method: "POST" });
     } catch (err) {
       console.warn("Cancel request failed:", err);
     }
@@ -3988,7 +3988,7 @@
 
       longTaskPollTimer = setInterval(async () => {
         try {
-          const sr = await fetch(`/api/task-status/${jobId}`);
+          const sr = await fetch(`api/task-status/${jobId}`);
           const sd = await sr.json();
           if (sd.message && progressTextEl) progressTextEl.textContent = sd.message;
           _updateTaskBar(progressEl, sd.message);
@@ -4105,7 +4105,7 @@
       // Each tab keeps its own clip — load this tab's stored clip (if any) so
       // switching tabs never clobbers what you made in another.
       if (visCurrentJobId) {
-        fetch(`/api/visual/select-clip/${visCurrentJobId}`, {
+        fetch(`api/visual/select-clip/${visCurrentJobId}`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ mode: currentVideoMode }),
@@ -4166,7 +4166,7 @@
       try {
         const form = new FormData();
         form.append("file", file);
-        const res = await fetch(`/api/visual/upload-video/${visCurrentJobId}`, {
+        const res = await fetch(`api/visual/upload-video/${visCurrentJobId}`, {
           method: "POST",
           body: form,
         });
@@ -4218,20 +4218,20 @@
 
     function postUrlForTarget() {
       if (!visCurrentJobId) return null;
-      if (brushTarget === "global") return `/api/visual/brush-mask/${visCurrentJobId}`;
-      return `/api/visual/layer-mask/${visCurrentJobId}/${parseInt(brushTarget, 10)}`;
+      if (brushTarget === "global") return `api/visual/brush-mask/${visCurrentJobId}`;
+      return `api/visual/layer-mask/${visCurrentJobId}/${parseInt(brushTarget, 10)}`;
     }
     function viewUrlForTarget(bust = true) {
       if (!visCurrentJobId) return null;
       const t = bust ? `?t=${Date.now()}` : "";
-      if (brushTarget === "global") return `/api/visual/brush-mask/${visCurrentJobId}/view${t}`;
-      return `/api/visual/layer-mask/${visCurrentJobId}/${parseInt(brushTarget, 10)}/view${t}`;
+      if (brushTarget === "global") return `api/visual/brush-mask/${visCurrentJobId}/view${t}`;
+      return `api/visual/layer-mask/${visCurrentJobId}/${parseInt(brushTarget, 10)}/view${t}`;
     }
 
     async function refreshSavedLayerMasks() {
       if (!visCurrentJobId) { savedLayerMasks = new Set(); return; }
       try {
-        const res = await fetch(`/api/visual/layer-mask/${visCurrentJobId}`);
+        const res = await fetch(`api/visual/layer-mask/${visCurrentJobId}`);
         const d = await res.json();
         savedLayerMasks = new Set((d.layer_masks || []).map((m) => m.layer_idx));
       } catch { savedLayerMasks = new Set(); }
@@ -4371,7 +4371,7 @@
         ctx.putImageData(out, 0, 0);
       };
       img.onerror = () => { ctx.clearRect(0, 0, canvas.width, canvas.height); };
-      img.src = viewUrlForTarget(true) || `/api/visual/brush-mask/${visCurrentJobId}/view?t=${Date.now()}`;
+      img.src = viewUrlForTarget(true) || `api/visual/brush-mask/${visCurrentJobId}/view?t=${Date.now()}`;
     }
     function loadBrushImage() {
       const src = previewImg?.src;
@@ -4427,7 +4427,7 @@
       runLongTask(visCurrentJobId, {
         initialMessage: "Segmenting the region you clicked (SAM)…",
         progressEl: clipProgress, progressTextEl: clipProgressText, stopBtn: clipStopBtn,
-        startRequest: () => fetch(`/api/visual/segment-point/${visCurrentJobId}`, {
+        startRequest: () => fetch(`api/visual/segment-point/${visCurrentJobId}`, {
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ x: xn, y: yn, mode: "move" }),
         }),
@@ -4634,7 +4634,7 @@
       jobId = jobId || (typeof visCurrentJobId !== "undefined" ? visCurrentJobId : null);
       if (!jobId) { panel.classList.add("hidden"); grid.innerHTML = ""; return; }
       try {
-        const res = await fetch(`/api/visual/living-still/${jobId}`);
+        const res = await fetch(`api/visual/living-still/${jobId}`);
         const items = await res.json();
         if (!Array.isArray(items) || items.length === 0) {
           panel.classList.add("hidden"); grid.innerHTML = ""; if (countEl) countEl.textContent = "";
@@ -4678,7 +4678,7 @@
           const exportVideo = document.getElementById("export-video");
           const exportPreview = document.getElementById("export-preview");
           if (!exportVideo) return;
-          exportVideo.src = `/api/visual/saved-still/${jobId}/${stillId}/video?t=${Date.now()}`;
+          exportVideo.src = `api/visual/saved-still/${jobId}/${stillId}/video?t=${Date.now()}`;
           exportVideo.load();
           exportVideo.play().catch(() => {});
           exportPreview?.classList.remove("hidden");
@@ -4690,7 +4690,7 @@
           const willBe = !card.classList.contains("is-fav");
           favBtn.disabled = true;
           try {
-            const res = await fetch(`/api/visual/living-still/${jobId}/${stillId}`, {
+            const res = await fetch(`api/visual/living-still/${jobId}/${stillId}`, {
               method: "PATCH",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ favorite: willBe }),
@@ -4705,7 +4705,7 @@
             if (!confirm("Replace the current brush mask with this saved still's mask?")) return;
             restoreBtn.disabled = true;
             try {
-              const res = await fetch(`/api/visual/living-still/${jobId}/${stillId}/restore-mask`, { method: "POST" });
+              const res = await fetch(`api/visual/living-still/${jobId}/${stillId}/restore-mask`, { method: "POST" });
               const data = await res.json();
               if (!res.ok) { alert(data.error || "Restore failed"); return; }
               if (typeof window._restoreBrush === "function") window._restoreBrush(true);
@@ -4716,7 +4716,7 @@
 
         card.querySelector('[data-action="delete"]').addEventListener("click", async () => {
           if (!confirm("Delete this saved Living Still? The video and mask files will be removed from disk.")) return;
-          const res = await fetch(`/api/visual/living-still/${jobId}/${stillId}`, { method: "DELETE" });
+          const res = await fetch(`api/visual/living-still/${jobId}/${stillId}`, { method: "DELETE" });
           if (res.ok) refresh(jobId);
         });
 
@@ -4726,7 +4726,7 @@
           const v = nameEl.value.trim();
           if (v === lastName) return;
           lastName = v;
-          await fetch(`/api/visual/living-still/${jobId}/${stillId}`, {
+          await fetch(`api/visual/living-still/${jobId}/${stillId}`, {
             method: "PATCH",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ name: v }),
@@ -4743,7 +4743,7 @@
       btnSave.disabled = true;
       setStatus("Saving…");
       try {
-        const res = await fetch(`/api/visual/living-still/${jobId}`, {
+        const res = await fetch(`api/visual/living-still/${jobId}`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ name: (nameInput?.value || "").trim() }),
@@ -4788,7 +4788,7 @@
     const sameTrack = (visCurrentJobId === jobId);
     visCurrentJobId = jobId;
     try {
-      if (!data) { const res = await fetch(`/api/status/${jobId}`); data = await res.json(); }
+      if (!data) { const res = await fetch(`api/status/${jobId}`); data = await res.json(); }
 
       if (visTrackPrompt) visTrackPrompt.textContent = `"${data.prompt}"`;
       if (visTrackInfo) visTrackInfo.classList.remove("hidden");
@@ -4888,7 +4888,7 @@
     btnAutoPrompt.disabled = true;
     btnAutoPrompt.textContent = "Writing...";
     try {
-      const res = await fetch(`/api/visual/auto-prompt/${visCurrentJobId}`, { method: "POST" });
+      const res = await fetch(`api/visual/auto-prompt/${visCurrentJobId}`, { method: "POST" });
       const data = await res.json();
       if (data.error) alert("Auto-prompt failed: " + data.error);
       else imagePromptEl.value = data.image_prompt;
@@ -4914,7 +4914,7 @@
       progressEl: imageProgress,
       progressTextEl: imageProgressText,
       stopBtn: imageStopBtn,
-      startRequest: () => fetch(`/api/visual/image/${visCurrentJobId}`, {
+      startRequest: () => fetch(`api/visual/image/${visCurrentJobId}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ prompt }),
@@ -4951,7 +4951,7 @@
       try {
         const fd = new FormData();
         fd.append("file", file);
-        const res = await fetch(`/api/visual/upload-image/${visCurrentJobId}`, { method: "POST", body: fd });
+        const res = await fetch(`api/visual/upload-image/${visCurrentJobId}`, { method: "POST", body: fd });
         const data = await res.json();
         if (data.error) { alert("Upload failed: " + data.error); }
         else {
@@ -5048,7 +5048,7 @@
     if (status) status.textContent = "saving…";
     _autoSaveTimer = setTimeout(async () => {
       try {
-        const res = await fetch(`/api/visual/motion-state/${visCurrentJobId}`, {
+        const res = await fetch(`api/visual/motion-state/${visCurrentJobId}`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(_snapshotMotionState()),
@@ -5149,7 +5149,7 @@
         // re-attach to whatever ends up at that index next.
         if (visCurrentJobId) {
           try {
-            const res = await fetch(`/api/visual/layer-mask/${visCurrentJobId}/_compact`, {
+            const res = await fetch(`api/visual/layer-mask/${visCurrentJobId}/_compact`, {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ removed_idx: removedIdx }),
@@ -5218,7 +5218,7 @@
     }
     btn.disabled = true; btn.textContent = `✦ Planning (${style})…`;
     try {
-      const res = await fetch(`/api/visual/motion-plan/${visCurrentJobId}`, {
+      const res = await fetch(`api/visual/motion-plan/${visCurrentJobId}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ motion_director_style: style }),
@@ -5297,7 +5297,7 @@
       progressEl: clipProgress,
       progressTextEl: clipProgressText,
       stopBtn: clipStopBtn,
-      startRequest: () => fetch(`/api/visual/clip/${visCurrentJobId}`, {
+      startRequest: () => fetch(`api/visual/clip/${visCurrentJobId}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -5334,7 +5334,7 @@
         progressEl: clipProgress,
         progressTextEl: clipProgressText,
         stopBtn: clipStopBtn,
-        startRequest: () => fetch(`/api/visual/extend/${visCurrentJobId}`, {
+        startRequest: () => fetch(`api/visual/extend/${visCurrentJobId}`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -5369,7 +5369,7 @@
         progressEl: clipProgress,
         progressTextEl: clipProgressText,
         stopBtn: clipStopBtn,
-        startRequest: () => fetch(`/api/visual/slow/${visCurrentJobId}`, {
+        startRequest: () => fetch(`api/visual/slow/${visCurrentJobId}`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ speed, smooth }),
@@ -5395,7 +5395,7 @@
         progressEl: clipProgress,
         progressTextEl: clipProgressText,
         stopBtn: clipStopBtn,
-        startRequest: () => fetch(`/api/visual/boomerang/${visCurrentJobId}`, {
+        startRequest: () => fetch(`api/visual/boomerang/${visCurrentJobId}`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({}),
@@ -5424,7 +5424,7 @@
       progressEl: exportProgress,
       progressTextEl: exportProgressText,
       stopBtn: exportStopBtn,
-      startRequest: () => fetch(`/api/visual/export/${visCurrentJobId}`, {
+      startRequest: () => fetch(`api/visual/export/${visCurrentJobId}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ duration_minutes: minutes, intro: _getIntroPayload() }),
@@ -5432,7 +5432,7 @@
       onDone: (data) => {
         const exportPreview = document.getElementById("export-preview");
         const exportVideo = document.getElementById("export-video");
-        exportVideo.src = `/api/visual/video/${visCurrentJobId}/view?t=${Date.now()}`;
+        exportVideo.src = `api/visual/video/${visCurrentJobId}/view?t=${Date.now()}`;
         exportVideo.load();
         exportPreview.classList.remove("hidden");
         if (visMixer && visMixer.playing) visMixer.pause();
@@ -5473,7 +5473,7 @@
       status.textContent = "Rendering intro preview…";
       status.className = "enhance-status active";
       try {
-        const res = await fetch(`/api/visual/intro-preview/${visCurrentJobId}`, {
+        const res = await fetch(`api/visual/intro-preview/${visCurrentJobId}`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ intro }),
@@ -5551,7 +5551,7 @@
 
   function showPubVideoPreview(jobId) {
     if (!pubPreviewVideo || !pubVideoPreview) return;
-    pubPreviewVideo.src = `/api/visual/video/${jobId}/view?t=${Date.now()}`;
+    pubPreviewVideo.src = `api/visual/video/${jobId}/view?t=${Date.now()}`;
     pubPreviewVideo.load();
     pubVideoPreview.classList.remove("hidden");
   }
@@ -5560,7 +5560,7 @@
   let _ytSaveTimer = null;
   function _saveYtMetadata() {
     if (!pubCurrentJobId) return;
-    fetch(`/api/youtube/metadata/${pubCurrentJobId}`, {
+    fetch(`api/youtube/metadata/${pubCurrentJobId}`, {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         yt_title: ytTitleEl.value,
@@ -5585,7 +5585,7 @@
 
   async function checkYouTubeStatus() {
     try {
-      const res = await fetch("/api/youtube/status");
+      const res = await fetch("api/youtube/status");
       const data = await res.json();
 
       if (data.connected) {
@@ -5628,7 +5628,7 @@
     btnYtConnect.disabled = true;
     btnYtConnect.textContent = "Connecting...";
     try {
-      const res = await fetch("/api/youtube/connect", { method: "POST" });
+      const res = await fetch("api/youtube/connect", { method: "POST" });
       const data = await res.json();
       if (data.error) { alert(data.error); return; }
       const popup = window.open(data.auth_url, "yt-auth", "width=600,height=700");
@@ -5645,7 +5645,7 @@
 
   btnYtDisconnect.addEventListener("click", async () => {
     if (!confirm("Disconnect YouTube account?")) return;
-    await fetch("/api/youtube/disconnect", { method: "POST" });
+    await fetch("api/youtube/disconnect", { method: "POST" });
     checkYouTubeStatus();
     pubSelectPanel.classList.add("hidden");
     pubMetaPanel.classList.add("hidden");
@@ -5658,7 +5658,7 @@
     pubCurrentJobId = jobId;
 
     try {
-      if (!data) { const res = await fetch(`/api/status/${jobId}`); data = await res.json(); }
+      if (!data) { const res = await fetch(`api/status/${jobId}`); data = await res.json(); }
 
       pubTrackPrompt.textContent = `"${data.prompt}"`;
 
@@ -5781,7 +5781,7 @@
       btnThumbPreviews.disabled = true; btnThumbPreviews.textContent = "Rendering…";
       thumbStatusEl.textContent = "";
       try {
-        const res = await fetch(`/api/thumbnail/${pubCurrentJobId}/previews`, {
+        const res = await fetch(`api/thumbnail/${pubCurrentJobId}/previews`, {
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify(_thumbPayload()),
         });
@@ -5799,7 +5799,7 @@
             card.classList.add("selected");
             thumbStatusEl.textContent = "Setting…";
             try {
-              const r = await fetch(`/api/thumbnail/${pubCurrentJobId}/set`, {
+              const r = await fetch(`api/thumbnail/${pubCurrentJobId}/set`, {
                 method: "POST", headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ ..._thumbPayload(), style: card.dataset.style }),
               });
@@ -5822,7 +5822,7 @@
     btnAutoMeta.textContent = "Writing...";
 
     try {
-      const res = await fetch(`/api/youtube/auto-metadata/${pubCurrentJobId}`, { method: "POST" });
+      const res = await fetch(`api/youtube/auto-metadata/${pubCurrentJobId}`, { method: "POST" });
       const data = await res.json();
       if (data.error) {
         alert("Auto-metadata failed: " + data.error);
@@ -5855,7 +5855,7 @@
     uploadResult.classList.add("hidden");
 
     try {
-      const res = await fetch(`/api/youtube/upload/${pubCurrentJobId}`, {
+      const res = await fetch(`api/youtube/upload/${pubCurrentJobId}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -5876,7 +5876,7 @@
 
       // Open upload progress in a new tab — works in all browsers including
       // embedded ones (Windsurf, etc.) that block popup windows.
-      const uploadUrl = `/upload?job_id=${pubCurrentJobId}`;
+      const uploadUrl = `upload?job_id=${pubCurrentJobId}`;
       window.open(uploadUrl, "_blank");
 
       uploadProgressText.textContent = "Upload running in separate tab...";
@@ -5903,7 +5903,7 @@
       // Also poll in background so the main page updates even if popup is closed
       const pollUpload = setInterval(async () => {
         try {
-          const sr = await fetch(`/api/youtube/upload-status/${pubCurrentJobId}`);
+          const sr = await fetch(`api/youtube/upload-status/${pubCurrentJobId}`);
           const sd = await sr.json();
           uploadProgressBar.style.width = (sd.progress || 0) + "%";
 
@@ -5975,7 +5975,7 @@
 
   async function refreshDistributeCatalog() {
     try {
-      const res = await fetch("/api/distribute/catalog");
+      const res = await fetch("api/distribute/catalog");
       const data = await res.json();
       distCatalogCache = Array.isArray(data) ? data : [];
     } catch (err) {
@@ -6133,7 +6133,7 @@
     };
 
     try {
-      const res = await fetch(`/api/distribute/shorts/${distSelectedJobId}/generate`, {
+      const res = await fetch(`api/distribute/shorts/${distSelectedJobId}/generate`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
@@ -6143,7 +6143,7 @@
       // Poll task-status.
       const poll = setInterval(async () => {
         try {
-          const sr = await fetch(`/api/task-status/${distSelectedJobId}`);
+          const sr = await fetch(`api/task-status/${distSelectedJobId}`);
           const sd = await sr.json();
           shortsStatus.textContent = sd.message || sd.status || "";
           setBar(sd.message);
@@ -6176,7 +6176,7 @@
       "Cancel = just link the URL, leave the thumbnail alone"
     );
     try {
-      const res = await fetch(`/api/distribute/attach-youtube/${jobId}`, {
+      const res = await fetch(`api/distribute/attach-youtube/${jobId}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ youtube_url: url, apply_thumbnail: applyThumb }),
@@ -6198,7 +6198,7 @@
   async function refreshShortsList() {
     if (!distSelectedJobId || !shortsList) return;
     try {
-      const res = await fetch(`/api/distribute/shorts/${distSelectedJobId}`);
+      const res = await fetch(`api/distribute/shorts/${distSelectedJobId}`);
       const items = await res.json();
       if (!Array.isArray(items) || items.length === 0) {
         shortsList.innerHTML = `<p class="form-hint">No Shorts yet. Generate the first ones above.</p>`;
@@ -6284,7 +6284,7 @@
         const tags = card.querySelector(".short-tags").value;
         btn.disabled = true; btn.textContent = "Saving…";
         try {
-          const res = await fetch(`/api/distribute/shorts/${shortId}/metadata`, {
+          const res = await fetch(`api/distribute/shorts/${shortId}/metadata`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ title, description, tags }),
@@ -6304,7 +6304,7 @@
       btn.addEventListener("click", async () => {
         const shortId = btn.dataset.shortId;
         if (!confirm("Delete this Short?")) return;
-        await fetch(`/api/distribute/shorts/${shortId}`, { method: "DELETE" });
+        await fetch(`api/distribute/shorts/${shortId}`, { method: "DELETE" });
         await refreshShortsList();
         await refreshDistributeCatalog();
       });
@@ -6320,7 +6320,7 @@
         const tags = card.querySelector(".short-tags").value;
         btn.disabled = true; btn.textContent = "Publishing…";
         try {
-          const res = await fetch(`/api/distribute/shorts/${shortId}/publish`, {
+          const res = await fetch(`api/distribute/shorts/${shortId}/publish`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ title, description, tags, privacy: "public" }),
@@ -6347,7 +6347,7 @@
     setStatus("⏳ Starting upload…", "upload-uploading");
     const interval = setInterval(async () => {
       try {
-        const r = await fetch(`/api/distribute/shorts/${shortId}/upload-status`);
+        const r = await fetch(`api/distribute/shorts/${shortId}/upload-status`);
         const d = await r.json();
         if (d.status === "done") {
           clearInterval(interval);
@@ -6380,7 +6380,7 @@
     seoOutput.innerHTML = "<p class='form-hint'>Working…</p>";
     try {
       const comparable_channels = seoComparablesEl.value.split(",").map((s) => s.trim()).filter(Boolean);
-      const res = await fetch(`/api/distribute/seo-v2/${distSelectedJobId}`, {
+      const res = await fetch(`api/distribute/seo-v2/${distSelectedJobId}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ comparable_channels }),
@@ -6420,7 +6420,7 @@
   async function renderSeoV2FromCache() {
     if (!distSelectedJobId) return;
     try {
-      const res = await fetch(`/api/status/${distSelectedJobId}`);
+      const res = await fetch(`api/status/${distSelectedJobId}`);
       const data = await res.json();
       if (data.seo_v2) renderSeoV2(data.seo_v2);
       else seoOutput.innerHTML = "<p class='form-hint'>No SEO v2 generated for this track yet.</p>";
@@ -6439,7 +6439,7 @@
     adsOutput.innerHTML = "<p class='form-hint'>Working…</p>";
     try {
       const comparable_channels = adsComparablesEl.value.split(",").map((s) => s.trim()).filter(Boolean);
-      const res = await fetch(`/api/distribute/ads/brief/${distSelectedJobId}`, {
+      const res = await fetch(`api/distribute/ads/brief/${distSelectedJobId}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ comparable_channels, budget_range: adsBudgetEl.value }),
@@ -6465,7 +6465,7 @@
   async function renderAdsBriefFromCache() {
     if (!distSelectedJobId) return;
     try {
-      const res = await fetch(`/api/distribute/ads/brief/${distSelectedJobId}`);
+      const res = await fetch(`api/distribute/ads/brief/${distSelectedJobId}`);
       const out = await res.json();
       if (out.brief_md) renderAdsBrief(out.brief_md);
       else adsOutput.innerHTML = "<p class='form-hint'>No ads brief yet for this track.</p>";
@@ -6482,7 +6482,7 @@
       const orig = btn.textContent;
       btn.textContent = "Writing…";
       try {
-        const res = await fetch(`/api/distribute/community/draft/${distSelectedJobId}?style=${encodeURIComponent(style)}`, { method: "POST" });
+        const res = await fetch(`api/distribute/community/draft/${distSelectedJobId}?style=${encodeURIComponent(style)}`, { method: "POST" });
         const out = await res.json();
         if (out.error) throw new Error(out.error);
         renderCommunity(out);
@@ -6506,7 +6506,7 @@
   async function renderCommunityFromCache() {
     if (!distSelectedJobId) return;
     try {
-      const res = await fetch(`/api/status/${distSelectedJobId}`);
+      const res = await fetch(`api/status/${distSelectedJobId}`);
       const data = await res.json();
       const drafts = data.community_drafts || {};
       const keys = Object.keys(drafts);
@@ -6532,7 +6532,7 @@
     btnRedditDraft.disabled = true; btnRedditDraft.textContent = "Writing…";
     redditOutput.innerHTML = "<p class='form-hint'>Working…</p>";
     try {
-      const res = await fetch(`/api/distribute/reddit/draft/${distSelectedJobId}`, {
+      const res = await fetch(`api/distribute/reddit/draft/${distSelectedJobId}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -6569,7 +6569,7 @@
   async function renderRedditFromCache() {
     if (!distSelectedJobId) return;
     try {
-      const res = await fetch(`/api/status/${distSelectedJobId}`);
+      const res = await fetch(`api/status/${distSelectedJobId}`);
       const data = await res.json();
       const drafts = data.reddit_drafts || {};
       const keys = Object.keys(drafts);
@@ -6595,7 +6595,7 @@
 
   async function refreshDiscordWebhookList() {
     try {
-      const res = await fetch("/api/distribute/secrets");
+      const res = await fetch("api/distribute/secrets");
       const out = await res.json();
       const names = out.discord_webhook_names || [];
       discordWebhookSelect.innerHTML = names.length
@@ -6612,7 +6612,7 @@
     if (!name) return;
     const url = prompt("Discord webhook URL (server settings → Integrations → Webhooks):");
     if (!url) return;
-    await fetch("/api/distribute/secrets", {
+    await fetch("api/distribute/secrets", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ discord_webhooks: { [name]: url } }),
@@ -6627,7 +6627,7 @@
     btnDiscordPost.disabled = true; btnDiscordPost.textContent = "Posting…";
     discordOutput.innerHTML = "<p class='form-hint'>Working…</p>";
     try {
-      const res = await fetch(`/api/distribute/discord/post/${distSelectedJobId}`, {
+      const res = await fetch(`api/distribute/discord/post/${distSelectedJobId}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ webhook_name, context_hint: discordContextEl.value.trim() }),
@@ -6658,7 +6658,7 @@
 
   async function refreshStreamStatus() {
     try {
-      const res = await fetch("/api/distribute/stream/status");
+      const res = await fetch("api/distribute/stream/status");
       const s = await res.json();
       streamStatusEl.textContent = s.status || "unknown";
       streamPlaylistCountEl.textContent = s.playlist_tracks ?? "None";
@@ -6678,7 +6678,7 @@
   btnStreamSaveKey.addEventListener("click", async () => {
     btnStreamSaveKey.disabled = true; btnStreamSaveKey.textContent = "Saving…";
     try {
-      await fetch("/api/distribute/secrets", {
+      await fetch("api/distribute/secrets", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -6698,7 +6698,7 @@
   btnStreamRebuild.addEventListener("click", async () => {
     btnStreamRebuild.disabled = true; btnStreamRebuild.textContent = "Rebuilding…";
     try {
-      const res = await fetch("/api/distribute/stream/playlist", {
+      const res = await fetch("api/distribute/stream/playlist", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({}),
@@ -6716,7 +6716,7 @@
     if (!confirm("Start the YouTube Live stream now? Make sure 'Go Live' is set up in YouTube Studio.")) return;
     btnStreamStart.disabled = true; btnStreamStart.textContent = "Starting…";
     try {
-      const res = await fetch("/api/distribute/stream/start", { method: "POST" });
+      const res = await fetch("api/distribute/stream/start", { method: "POST" });
       const out = await res.json();
       if (out.error) {
         // No stream key → open the Stream settings panel and focus the key field
@@ -6740,7 +6740,7 @@
     if (!confirm("Stop the live stream?")) return;
     btnStreamStop.disabled = true; btnStreamStop.textContent = "Stopping…";
     try {
-      await fetch("/api/distribute/stream/stop", { method: "POST" });
+      await fetch("api/distribute/stream/stop", { method: "POST" });
       await refreshStreamStatus();
     } catch (e) {
       alert("Stop failed: " + e.message);
