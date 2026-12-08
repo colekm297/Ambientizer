@@ -19,9 +19,40 @@ class H(http.server.SimpleHTTPRequestHandler):
         # a changed sound needs a new file name: these stay cached for 30 days
         fixed = getattr(self, "code", 0) in (200, 304) and self.path.split("?")[0].endswith((".flac", ".woff2"))
         self.send_header("Cache-Control", "private, max-age=2592000" if fixed else "no-cache")
+        self.send_header("Accept-Ranges", "bytes")
         super().end_headers()
     def do_GET(self):
-        if not grow_sync.handle(self, DATA): super().do_GET()
+        if grow_sync.handle(self, DATA): return
+        if "Range" in self.headers and self.ranged(): return
+        super().do_GET()
+    def ranged(self):
+        # byte ranges, so iPhone Safari plays the video previews and long audio can seek (12-08)
+        import re
+        path = self.translate_path(self.path)
+        m = re.fullmatch(r"bytes=(\d*)-(\d*)", self.headers["Range"].strip())
+        if not m or not os.path.isfile(path) or (not m.group(1) and not m.group(2)): return False
+        size = os.path.getsize(path)
+        if m.group(1):
+            a = int(m.group(1)); b = min(int(m.group(2)), size - 1) if m.group(2) else size - 1
+        else:
+            a = max(0, size - int(m.group(2))); b = size - 1
+        if a >= size or a > b:
+            self.send_response(416); self.send_header("Content-Range", f"bytes */{size}"); self.send_header("Content-Length", "0"); self.end_headers(); return True
+        self.send_response(206)
+        self.send_header("Content-Type", self.guess_type(path))
+        self.send_header("Content-Range", f"bytes {a}-{b}/{size}")
+        self.send_header("Content-Length", str(b - a + 1))
+        self.send_header("Accept-Ranges", "bytes")
+        self.end_headers()
+        with open(path, "rb") as f:
+            f.seek(a); left = b - a + 1
+            while left > 0:
+                chunk = f.read(min(65536, left))
+                if not chunk: break
+                try: self.wfile.write(chunk)
+                except (BrokenPipeError, ConnectionResetError): break
+                left -= len(chunk)
+        return True
     def do_PUT(self):
         if not grow_sync.handle(self, DATA): self.send_error(404)
     def do_POST(self):
@@ -40,4 +71,4 @@ class H(http.server.SimpleHTTPRequestHandler):
 
 H.extensions_map.update({".js": "text/javascript", ".flac": "audio/flac", ".svg": "image/svg+xml", ".woff2": "font/woff2"})
 if __name__ == "__main__":
-    http.server.ThreadingHTTPServer(("127.0.0.1", 5070), H).serve_forever()
+    http.server.ThreadingHTTPServer(("127.0.0.1", int(os.environ.get("GROW_PORT", 5070))), H).serve_forever()
