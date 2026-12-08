@@ -81,6 +81,13 @@ body.ds .tab-btn {
   transition: transform var(--ds-dur-spatial-fast) var(--ds-spring-spatial-fast), background-color var(--ds-dur-effects-fast) linear;
 }
 body.ds .tab-btn::after { display: none; }
+body.ds .tab-out {
+  flex: none; margin-left: auto; display: inline-flex; align-items: center;
+  min-height: var(--target); padding: 0 var(--space-4) 6px;
+  font: var(--text-label); font-weight: 500; color: var(--ink); letter-spacing: var(--track-label);
+  text-decoration: none; border-radius: var(--radius-control) var(--radius-control) 0 0;
+}
+body.ds .tab-out:hover { background: var(--state-hover); }
 body.ds .tab-btn:hover:not(.active) { background: var(--state-hover); color: var(--ink); }
 body.ds .tab-btn:active { transform: scale(.96); transition-duration: var(--ds-press-in, 90ms); }
 body.ds .tab-btn.active { font-weight: 700; background: none; color: var(--ink); box-shadow: none; }
@@ -375,6 +382,8 @@ body.ds .library-count, body.ds .library-drafts-link { font: var(--text-meta); c
   body.ds .header { margin-bottom: var(--space-3); }
   body.ds .tab-nav { flex-wrap: nowrap; justify-content: space-between; gap: 0; margin-bottom: var(--space-5); }
   body.ds .tab-btn { padding: 0 6px 6px; font-size: 0.875rem; }
+  body.ds .tab-out { padding: 0 6px 6px; font-size: 0.875rem; margin-left: 0; }
+  body.ds .tab-out-arrow { display: none; }
   /* The prompt leads on the phone too: prompt, then Generate, then the settings */
   body.ds .create-col-prompt { order: 1; }
   body.ds .create-col-generate { order: 2; }
