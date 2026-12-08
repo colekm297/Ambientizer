@@ -478,7 +478,7 @@ export function plan(S0) {
     idx.forEach((i, k) => {
       const last = k === idx.length - 1;
       const d = (last ? Math.max(bts[k], 3) * 1.4 : bts[k]) * beat * stretch;
-      // ease the voice in over the first minute: its first entry jumped ~7 dB over the bed at 0:25 (Cole, 11-27: "Too loud at 0:20")
+      // ease the voice in over the first minute: its first entry jumped ~7 dB over the bed at 0:25 (measured 12-07, my call)
       const ein = clamp((tt - 15) / 60, 0, 1), ease = ein * ein * (3 - 2 * ein);
       push({ t: tt, dur: d, role: 'voice', midi: midiOf(i), vel: (0.3 + 0.22 * a) * (last ? 0.95 : 1) * (0.55 + 0.45 * ease), att: 0.7 + 0.9 * (1 - ease), rel: 3, tag: 'fragment', pan: (r5 - 0.5) * 0.5, det: rr(rngF, -4, 4) });
       tt += bts[k] * beat * stretch;
