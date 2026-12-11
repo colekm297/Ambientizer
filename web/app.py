@@ -2732,6 +2732,11 @@ def _serve_audio_file(path: str, job_id: str):
     file that plays/seeks smoothly over the network instead of a 100MB+ WAV.
     Both paths use conditional=True for HTTP range requests (progressive playback)."""
     if path and not os.path.exists(path):
+        # Prewarm only builds local MP3 stream caches; never presign or redirect
+        # an R2-evicted track back to the prewarm loop (which otherwise downloads
+        # ~100 MB raw WAVs into /dev/null every 5 min forever).
+        if request.args.get("prewarm") == "1":
+            return "", 204
         # Evicted to the cloud bucket: no local bytes to transcode, so redirect
         # straight to a signed URL (R2 honors Range; WAV streams fine). The 2x
         # loop-audition and mp3 shrink are lost for evicted files — acceptable:
@@ -2857,10 +2862,38 @@ def _tail_stream_encode(st: dict):
     return resp
 
 
+def _job_has_local_audio(job: dict) -> bool:
+    """True only when a job has local audio files to build a stream cache from.
+    R2-evicted jobs have no local bytes and redirect to signed cloud URLs, so
+    prewarming them cannot create output/<jid>_stream_x2.mp3."""
+    config = job.get("config")
+    if config and any(
+        l.generated_audio_path and os.path.exists(l.generated_audio_path)
+        for l in config.layers
+    ):
+        return True
+    for key in ("audio_path", "output_path", "raw_output_path"):
+        rel = job.get(key)
+        if not rel:
+            continue
+        p = Path(rel)
+        absolute = str(p) if p.is_absolute() else str(PROJECT_ROOT / rel)
+        if os.path.exists(absolute):
+            return True
+    return False
+
+
 def _prewarm_streams_loop():
     """Keep the most recent songs' first play instant: build their stream cache in the
     background, one at a time, through the same endpoint the player uses."""
+    import urllib.error
     import urllib.request
+
+    class _NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            return None
+
+    opener = urllib.request.build_opener(_NoRedirect)
     time.sleep(60)
     while True:
         try:
@@ -2871,11 +2904,21 @@ def _prewarm_streams_loop():
                 jid = j["job_id"]
                 if os.path.exists(PROJECT_ROOT / "output" / f"{jid}_stream_x2.mp3"):
                     continue
+                if not _job_has_local_audio(j):
+                    continue
                 url = f"http://127.0.0.1:{_PREWARM_PORT}/api/audio/{jid}?fmt=mp3&loop=2&prewarm=1"
-                with urllib.request.urlopen(url, timeout=600) as r:
-                    while r.read(1 << 20):
-                        pass
-                print(f"  [prewarm] stream cached for {jid}")
+                try:
+                    with opener.open(url, timeout=600) as r:
+                        if r.status != 200:
+                            continue
+                        while r.read(1 << 20):
+                            pass
+                except urllib.error.HTTPError as he:
+                    if he.code in (204, 301, 302, 303, 307, 308, 404):
+                        continue
+                    raise
+                if os.path.exists(PROJECT_ROOT / "output" / f"{jid}_stream_x2.mp3"):
+                    print(f"  [prewarm] stream cached for {jid}")
             _prune_stream_caches({j["job_id"] for j in recent})
         except Exception as e:
             print(f"  [prewarm] {e}")
