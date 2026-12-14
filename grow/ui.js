@@ -12,18 +12,24 @@ const safe = (fn, fb) => { try { return fn(); } catch (e) { return fb; } };
 // ------------------------------------------------------------ state
 let S = defaultSettings();
 const savedCur = safe(() => JSON.parse(localStorage.getItem('grow.current')), null);
-if (savedCur && savedCur.world in WORLDS) S = Object.assign(S, savedCur);
+if (savedCur && savedCur.world in WORLDS) S = Object.assign(defaultSettings(savedCur.world), savedCur);
 const kit = new Kit(48000);
 const player = new Player(kit, S, {
   onState: (st) => setPlayUi(st),
   onPlan: () => { drawStatic = null; },
   onEnd: () => setPlayUi('idle'),
 });
-let loadPromise = null;
+let loadPromise = null, loadedBase = null;
 const KITS = { made: 'sounds/folding-city-made/', ai: 'sounds/folding-city/' };
 let kitName = 'made';
 try { const k = localStorage.getItem('grow.kit'); if (k in KITS) kitName = k; } catch {}
-const ensureKit = () => (loadPromise = loadPromise || kit.loadStarter(KITS[kitName]).catch((e) => { loadPromise = null; throw e; }));
+const kitBase = () => (WORLDS[S.world] && WORLDS[S.world].kit && WORLDS[S.world].kit[kitName]) || KITS[kitName];
+const ensureKit = () => {
+  const base = kitBase();
+  if (loadPromise && loadedBase === base) return loadPromise;
+  loadedBase = base;
+  return (loadPromise = kit.loadStarter(base).then(() => { paintRoles(); }).catch((e) => { if (loadedBase === base) { loadPromise = null; loadedBase = null; } throw e; }));
+};
 // iOS: 'playback' keeps Web Audio sounding with the ring switch off; recording needs 'play-and-record'.
 const session = (type) => { try { if (navigator.audioSession) navigator.audioSession.type = type; } catch {} };
 
@@ -79,12 +85,14 @@ keySel.addEventListener('change', () => { S.key = +keySel.value; changed(); });
 modeSel.addEventListener('change', () => { S.mode = modeSel.value; changed(); });
 $('#worldSeg').addEventListener('seg-change', (e) => {
   const w = e.detail.value; if (!(w in WORLDS) || w === S.world) return;
-  S.world = w; Object.assign(S, { key: WORLDS[w].key, mode: WORLDS[w].mode, bpm: WORLDS[w].bpm }, WORLDS[w].set || {}); changed();
+  const d = defaultSettings(w);
+  S.world = w; Object.assign(S, { key: d.key, mode: d.mode, bpm: d.bpm, bedLevel: d.bedLevel, refrainLift: d.refrainLift, steadyFloor: d.steadyFloor, airTilt: d.airTilt }, WORLDS[w].set || {}); changed();
+  if (loadPromise && kitBase() !== loadedBase) ensureKit().then(() => player.swapSounds()).catch((err) => console.error('kit', err));
 });
 $('#kitSeg').addEventListener('seg-change', (e) => {
   const k = e.detail.value; if (!(k in KITS) || k === kitName) return;
   kitName = k; try { localStorage.setItem('grow.kit', k); } catch {} syncTouch();
-  if (loadPromise) { loadPromise = null; ensureKit().then(() => player.swapSounds()).catch((err) => console.error('kit', err)); } // swaps in live, even mid-piece
+  if (loadPromise) ensureKit().then(() => player.swapSounds()).catch((err) => console.error('kit', err)); // swaps in live, even mid-piece
 });
 $('#lenSeg').addEventListener('seg-change', (e) => { const v = +e.detail.value; if (v === S.length) return; S.length = v; changed(); });
 $('#reseed').addEventListener('click', () => { S.seed = (Math.random() * 4294967295) >>> 0; changed(); });
@@ -131,7 +139,7 @@ function paintRoles() {
     row.className = 'gr-role'; row.dataset.role = r;
     row.innerHTML = `
       <div class="gr-role__name"><span class="ds-label">${ROLE_NAMES[r]}</span>
-        ${y ? '<span class="ds-chip">Yours</span>' : ''}<span class="ds-meta">${y ? esc(y.name) : INSTR[r]}</span></div>
+        ${y ? '<span class="ds-chip">Yours</span>' : ''}<span class="ds-meta">${y ? esc(y.name) : esc((kit.starter[r] && kit.starter[r].name) || INSTR[r])}</span></div>
       <div class="gr-role__acts">
         <button type="button" class="ds-btn ds-btn--sm ds-btn--raised" data-act="import">Import</button>
         <button type="button" class="ds-btn ds-btn--sm ds-btn--raised" data-act="record"><svg class="ds-icon ds-icon--sm" aria-hidden="true"><use href="ds/icons/sprite.svg#i-microphone"></use></svg><span>Record</span></button>
@@ -257,7 +265,11 @@ function paintPieces() {
 $('#saved').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
   const all = loadPieces();
-  if (b.dataset.open != null) { S = Object.assign(defaultSettings(), all[+b.dataset.open].settings); changed(); }
+  if (b.dataset.open != null) {
+    const ps = all[+b.dataset.open].settings;
+    S = Object.assign(defaultSettings(ps && ps.world in WORLDS ? ps.world : undefined), ps); changed();
+    if (loadPromise && kitBase() !== loadedBase) ensureKit().then(() => player.swapSounds()).catch((err) => console.error('kit', err));
+  }
   if (b.dataset.del != null) {
     if (b.dataset.armed) { all.splice(+b.dataset.del, 1); savePieces(all); paintPieces(); }
     else { b.dataset.armed = '1'; b.textContent = 'Sure?'; setTimeout(() => { if (b.isConnected) { delete b.dataset.armed; b.textContent = 'Delete'; } }, 3000); }
@@ -440,6 +452,8 @@ window.GrowTest = {
   lastNote: () => lastNote,
   exportSeconds: 0,
   player, kit, getS: () => S, setS: (o) => { Object.assign(S, o); changed(); },
+  setKit: (k) => { if (k in KITS) { kitName = k; paintAll(); } return ensureKit(); },
+  kitBase,
   render: (o, seconds, name) => { Object.assign(S, o); return exportWav(name, name, seconds); },
   ready: () => ensureKit().then(() => true),
 };

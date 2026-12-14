@@ -1,6 +1,6 @@
 // Scene: a code-drawn matte painting of one world ("Arrakis, last light") that animates under a Grow piece.
 // Shapes are drawn once into cached layers. Only light, sand, haze and stars move, locally. Cliff and dunes never move.
-import { Kit, Player, defaultSettings, mulberry32 } from './grow.js';
+import { Kit, Player, defaultSettings, mulberry32, WORLDS } from './grow.js';
 import { createAsk } from './scene_ask.js';
 
 const W = 1280, H = 720;
@@ -982,7 +982,7 @@ const S = defaultSettings('Desert Dusk');
 const kit = new Kit(48000);
 const player = new Player(kit, S, { onState: (s) => setPlayUi(s), onEnd: () => setPlayUi('idle') });
 let loadPromise = null;
-const ensureKit = () => (loadPromise = loadPromise || kit.loadStarter('sounds/folding-city/').catch((e) => { loadPromise = null; throw e; }));
+const ensureKit = () => (loadPromise = loadPromise || kit.loadStarter((WORLDS[S.world] && WORLDS[S.world].kit && WORLDS[S.world].kit.made) || 'sounds/folding-city/').catch((e) => { loadPromise = null; throw e; }));
 const session = (type) => { try { if (navigator.audioSession) navigator.audioSession.type = type; } catch {} };
 let fake = null; // test: { refrains: [...] } overrides the Grow plan, position is the scene clock
 function refrainInfo(pos) {

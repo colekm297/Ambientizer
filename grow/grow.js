@@ -38,6 +38,7 @@ export const WORLDS = {
   'Quiet Shore': { key: 2, mode: 'lydian', bpm: 50 },
   'Desert Dusk': { key: 11, mode: 'dorian', bpm: 46 },
   'Sietch Night': { key: 1, mode: 'phrygian', bpm: 40, set: { density: 0.38, space: 0.7, brightness: 0.4, refrainEvery: 180 } },
+  'Arrakis Dawn': { key: 2, mode: 'phrygian', bpm: 62, kit: { made: 'sounds/arrakis-dawn-made/', ai: 'sounds/arrakis-dawn/' }, set: { density: 0.46, space: 0.62, brightness: 0.6, refrainEvery: 150, bedLevel: 1.85, refrainLift: 0.22, steadyFloor: 0.88, airTilt: 6 } },
 };
 // Chord roots (scale degrees, 0 based) that may follow each other, per mode.
 const GRAPH = {
@@ -54,6 +55,7 @@ export function defaultSettings(world = 'Folding City') {
   return {
     world, key: w.key, mode: w.mode, bpm: w.bpm,
     refrainEvery: 150, density: 0.5, space: 0.5, brightness: 0.5,
+    bedLevel: 1, refrainLift: 1, steadyFloor: 0, airTilt: 0,
     length: 600, seed: 20261124, ...(w.set || {}),
   };
 }
@@ -65,6 +67,10 @@ function normalize(S) {
   o.density = clamp(+o.density, 0, 1);
   o.space = clamp(+o.space, 0, 1);
   o.brightness = clamp(+o.brightness, 0, 1);
+  o.bedLevel = clamp(o.bedLevel == null ? 1 : +o.bedLevel, 0.5, 3);
+  o.refrainLift = clamp(o.refrainLift == null ? 1 : +o.refrainLift, 0, 2);
+  o.steadyFloor = clamp(o.steadyFloor == null ? 0 : +o.steadyFloor, 0, 1);
+  o.airTilt = clamp(o.airTilt == null ? 0 : +o.airTilt, -12, 12);
   o.length = +o.length;
   o.seed = (+o.seed) >>> 0;
   o.tune = o.tune ? cleanTune(o.tune) : null;
@@ -137,6 +143,8 @@ export function arcAt(f) {
 // ---------------------------------------------------------------- the plan
 export function plan(S0) {
   const S = normalize(S0);
+  const bedLvl = S.bedLevel, refLift = S.refrainLift, steady = S.steadyFloor;
+  const effArc = (a) => (steady ? a + (0.78 - a) * steady : a);
   const seed = S.seed;
   const L = S.length;
   const beat = 60 / S.bpm, bar = beat * 4;
@@ -283,7 +291,7 @@ export function plan(S0) {
     }
     prevVar = v; r.variant = v;
     const I = r.intensity;
-    const swellDb = 4 + 2 * I; // 4 to 6 dB
+    const swellDb = refLift === 1 ? (4 + 2 * I) : (4 + 2 * I) * refLift; // 4 to 6 dB
     const swell = dbToLin(swellDb);
     r.swellDb = +swellDb.toFixed(1);
     const sBeats = motif.total;
@@ -332,14 +340,15 @@ export function plan(S0) {
         voiceNotes.push({ t: t0 + b * beat, dur: dur * 0.98, midi: midiOf(i), idx: i });
         b += bts[k];
       });
+      const vScale = refLift === 1 ? 1 : (0.38 + 0.62 * refLift);
       voiceNotes.forEach((n, k) => {
-        push({ t: n.t, dur: n.dur, role: 'voice', midi: n.midi, vel: (0.62 + 0.35 * I) * (n.idx === voiceNotes[voiceNotes.length - 1].idx && k === voiceNotes.length - 1 ? 1.0 : 0.92),
+        push({ t: n.t, dur: n.dur, role: 'voice', midi: n.midi, vel: (0.62 + 0.35 * I) * (n.idx === voiceNotes[voiceNotes.length - 1].idx && k === voiceNotes.length - 1 ? 1.0 : 0.92) * vScale,
           att: 0.25, rel: 2.2, tag: 'refrain', ref: r.k, pan: (k % 2 ? 0.12 : -0.12), det: rr(rngR, -4, 4) });
       });
       // cello
       const cel = (m) => { while (m > 55) m -= 12; while (m < 38) m += 12; return m; };
       const root = cel(midiOf(deg, pc0)), alts = tonesIn(deg, 38, 55);
-      const cv = (0.42 + 0.3 * I);
+      const cv = (refLift === 1 && bedLvl === 1) ? (0.42 + 0.3 * I) : (0.28 * bedLvl * 1.12 * (1 - refLift) + (0.42 + 0.3 * I) * refLift);
       if (s === 0) {
         push({ t: t0, dur: chordSpan + 2, role: 'low', midi: root, alts, vel: cv, att: 3.5, rel: 3, tag: 'harm', ref: r.k });
       } else if (s === 1 && v.harm === 'pedal') {
@@ -361,16 +370,21 @@ export function plan(S0) {
       // bed swell: chord tones, 4 to 6 dB louder, one octave-up tone in the last chord
       const pcs = chordPcs(deg);
       const avg = s === 0 ? 50 : 52;
+      const rBedVel = (refLift === 1 && bedLvl === 1)
+        ? 0.26 * swell * (0.7 + 0.3 * I)
+        : (0.19 * bedLvl * (0.65 + 0.35 * effArc(0.5)) * (1 - refLift) + 0.26 * (0.7 + 0.3 * I) * refLift) * swell;
       pcs.forEach((pc, j) => {
         const m = nearestPc(pc, avg + (j - 1) * 3, bedLo, bedHi);
         const st = t0 + j * rr(rngR, 0.4, 1.4) * beat;
-        const end = (s === 2 ? r.end : t1 + 3);
-        push({ t: st, dur: Math.min(48, end - st), role: 'bed', midi: m, alts: tonesIn(deg, bedLo, bedHi), vel: 0.26 * swell * (0.7 + 0.3 * I),
+        const end = (s === 2 ? (steady ? r.end + 4 * steady : r.end) : t1 + 3);
+        push({ t: st, dur: Math.min(48, end - st), role: 'bed', midi: m, alts: tonesIn(deg, bedLo, bedHi), vel: rBedVel,
           att: Math.min(7, 3 + 4 * I), rel: 3.5, tag: 'refrain-bed', ref: r.k, pan: (j - 1) * 0.3, det: rr(rngR, -5, 5) });
       });
       if (s === 2) {
         const m = nearestPc(pcs[2], 58, 54, 62);
-        push({ t: t0 + 0.5 * beat, dur: Math.min(48, r.end - t0 - 0.5 * beat), role: 'bed', midi: m, alts: tonesIn(deg, 54, 62), vel: 0.2 * swell * I, att: 6, rel: 4, tag: 'refrain-bed', ref: r.k, pan: 0.3 });
+        const rTopVel = (refLift === 1 && bedLvl === 1) ? 0.2 * swell * I : 0.12 * bedLvl * swell * (0.4 + 0.6 * I) * (0.35 + 0.65 * refLift);
+        const topEnd = steady ? r.end + 3 * steady : r.end;
+        push({ t: t0 + 0.5 * beat, dur: Math.min(48, topEnd - t0 - 0.5 * beat), role: 'bed', midi: m, alts: tonesIn(deg, 54, 62), vel: rTopVel, att: 6, rel: 4, tag: 'refrain-bed', ref: r.k, pan: 0.3 });
       }
     }
   });
@@ -385,26 +399,27 @@ export function plan(S0) {
     const avg = prevVoicing.reduce((a, b) => a + b, 0) / prevVoicing.length;
     const voicing = pcs.map((pc) => nearestPc(pc, avg, bedLo, bedHi)).sort((a, b) => a - b);
     prevVoicing = voicing;
-    const f = (c.t0 + (c.t1 - c.t0) / 2) / L, a = arcAt(f);
-    const overlap = rr(rngB, 3, 6);
+    const f = (c.t0 + (c.t1 - c.t0) / 2) / L, a = effArc(arcAt(f));
+    const overlap = rr(rngB, 3, 6) + (steady ? 4 * steady : 0);
     const alts = tonesIn(c.deg, bedLo, bedHi);
     voicing.forEach((m, j) => {
       let st = c.t0 + j * rr(rngB, 0.5, 3) * beat;
       const q = inRefrain(st) || null;
-      const qq = refrains.find((r) => st >= r.end - 3 && st < r.quietEnd);
+      const qq = steady ? null : refrains.find((r) => st >= r.end - 3 && st < r.quietEnd);
       if (qq) st = qq.quietEnd + j * 2.5;
       const end = c.t1 + overlap;
       if (end - st < 4) return;
-      const att = clamp((end - st) * 0.3, 3, 9);
-      push({ t: st, dur: Math.min(48, end - st), role: 'bed', midi: m, alts, vel: 0.19 * (0.65 + 0.35 * a), att, rel: 3.5, tag: 'chord', pan: (j - 1) * 0.35, det: rr(rngB, -6, 6) });
+      const att = steady ? clamp((end - st) * 0.2, 2.5, 4.5) : clamp((end - st) * 0.3, 3, 9);
+      push({ t: st, dur: Math.min(48, end - st), role: 'bed', midi: m, alts, vel: 0.19 * (0.65 + 0.35 * a) * bedLvl, att, rel: 3.5, tag: 'chord', pan: (j - 1) * 0.35, det: rr(rngB, -6, 6) });
     });
     // low root
     let lst = c.t0 + rr(rngB, 0, 1.5) * beat;
-    const qq2 = refrains.find((r) => lst >= r.end - 3 && lst < r.quietEnd);
+    const qq2 = steady ? null : refrains.find((r) => lst >= r.end - 3 && lst < r.quietEnd);
     if (qq2) lst = qq2.quietEnd + 3;
     const root = (() => { let m = midiOf(c.deg, pc0); while (m > 50) m -= 12; while (m < 38) m += 12; return m; })();
     const lend = c.t1 + overlap;
-    if (lend - lst > 4) push({ t: lst, dur: Math.min(48, lend - lst), role: 'low', midi: root, alts: tonesIn(c.deg, 38, 50), vel: 0.28 * (0.6 + 0.4 * a), att: clamp((lend - lst) * 0.25, 3, 8), rel: 3.5, tag: 'chord', pan: -0.15 });
+    const latt = steady ? clamp((lend - lst) * 0.2, 2.5, 4.5) : clamp((lend - lst) * 0.25, 3, 8);
+    if (lend - lst > 4) push({ t: lst, dur: Math.min(48, lend - lst), role: 'low', midi: root, alts: tonesIn(c.deg, 38, 50), vel: 0.28 * (0.6 + 0.4 * a) * bedLvl, att: latt, rel: 3.5, tag: 'chord', pan: -0.15 });
   }
   const chordAt = (t) => { for (const c of chords) if (t >= c.t0 && t < c.t1) return c; return chords[chords.length - 1]; };
 
@@ -421,23 +436,24 @@ export function plan(S0) {
     const period = ln.prime * beat;
     for (let t = phase; t < L; t += period) {
       const gate = r(), pc = r(), du = r(), pn = r(), zi = r(), vv = r();
-      const f = t / L;
-      let dens = S.density * (0.45 + 0.75 * arcAt(f));
+      const f = t / L, aL = effArc(arcAt(f));
+      let dens = S.density * (0.45 + 0.75 * aL);
       const nr = nextRefrainAfter(t);
       if (nr && nr.start - t < 28) dens *= 1.5; // approach: a little more happening before a refrain
-      if (inQuiet(t)) continue;
+      if (!steady && inQuiet(t)) continue;
       const inR = inRefrain(t);
       if (inR) dens *= 0.5;
       if (gate > clamp(0.25 + dens * 0.75, 0, 0.98)) continue;
       const c = chordAt(t);
       if (ln.role === 'air') {
-        push({ t, dur: 7.5, role: 'air', midi: 60, z: Math.floor(zi * 3), vel: ln.vel * (0.5 + 0.5 * vv) * (0.6 + 0.4 * arcAt(f)), att: 1.2, rel: 2, tag: 'lane', pan: (pn - 0.5) * 1.2 });
+        const airScale = bedLvl === 1 ? 1 : (0.5 + 0.5 * bedLvl);
+        push({ t, dur: 7.5, role: 'air', midi: 60, z: Math.floor(zi * 3), vel: ln.vel * (0.5 + 0.5 * vv) * (0.6 + 0.4 * aL) * airScale, att: 1.2, rel: 2, tag: 'lane', pan: (pn - 0.5) * 1.2 });
         continue;
       }
       const tones = tonesIn(c.deg, ln.lo, ln.hi);
       const m = tones[Math.floor(pc * tones.length)];
       const d = ln.dur[0] + du * (ln.dur[1] - ln.dur[0]);
-      push({ t, dur: d, role: ln.role, midi: m, alts: tones, vel: ln.vel * (0.6 + 0.4 * arcAt(f)) * (0.6 + 0.8 * vv), att: Math.min(5, d * 0.4), rel: 3, tag: 'lane', pan: (pn - 0.5) * 0.9, det: (vv - 0.5) * 8 });
+      push({ t, dur: d, role: ln.role, midi: m, alts: tones, vel: ln.vel * (0.6 + 0.4 * aL) * (0.6 + 0.8 * vv) * bedLvl, att: Math.min(5, d * 0.4), rel: 3, tag: 'lane', pan: (pn - 0.5) * 0.9, det: (vv - 0.5) * 8 });
     }
   }
   // a breath of air as a refrain falls away
@@ -445,7 +461,8 @@ export function plan(S0) {
   for (const r of refrains) {
     const d = r.chordDegs ? r.chordDegs[2] : 0;
     const m = nearestPc(chordPcs(d)[0], 48, 43, 58);
-    push({ t: r.end - 0.5, dur: Math.min(40, r.quiet + 8), role: 'bed', midi: m, alts: tonesIn(d, 43, 58), vel: 0.07, att: 4, rel: 5, tag: 'quiet-pad', pan: 0 });
+    if (steady) push({ t: r.end - 2, dur: Math.min(20, r.quiet + 6), role: 'bed', midi: m, alts: tonesIn(d, 43, 58), vel: 0.16 * bedLvl, att: 2.5, rel: 4, tag: 'quiet-pad', pan: 0 });
+    else push({ t: r.end - 0.5, dur: Math.min(40, r.quiet + 8), role: 'bed', midi: m, alts: tonesIn(d, 43, 58), vel: 0.07 * bedLvl, att: 4, rel: 5, tag: 'quiet-pad', pan: 0 });
   }
   for (const r of refrains) push({ t: r.end - 1.5, dur: 7.5, role: 'air', midi: 60, z: r.k % 3, vel: 0.35, att: 0.8, rel: 3, tag: 'fall', pan: 0.2 });
 
@@ -473,14 +490,15 @@ export function plan(S0) {
     for (const cand of [0, 1, -1, 2, -2, 3, -3]) if (set.includes(mod(idx[0] + cand + (how === 'transpose' ? 2 : 0), 7))) { sh = cand + (how === 'transpose' ? 2 : 0); break; }
     idx = foldIdx(idx.map((i) => i + sh));
     const stretch = how === 'stretch' ? rr(() => r4, 1.6, 2.4) : 1.3;
-    const f = t / L, a = arcAt(f);
+    const f = t / L, a = effArc(arcAt(f));
+    const fragScale = bedLvl === 1 ? 1 : (0.65 + 0.35 * bedLvl);
     let tt = t;
     idx.forEach((i, k) => {
       const last = k === idx.length - 1;
       const d = (last ? Math.max(bts[k], 3) * 1.4 : bts[k]) * beat * stretch;
       // ease the voice in over the first minute: its first entry jumped ~7 dB over the bed at 0:25 (measured 12-07, my call)
       const ein = clamp((tt - 15) / 60, 0, 1), ease = ein * ein * (3 - 2 * ein);
-      push({ t: tt, dur: d, role: 'voice', midi: midiOf(i), vel: (0.3 + 0.22 * a) * (last ? 0.95 : 1) * (0.55 + 0.45 * ease), att: 0.7 + 0.9 * (1 - ease), rel: 3, tag: 'fragment', pan: (r5 - 0.5) * 0.5, det: rr(rngF, -4, 4) });
+      push({ t: tt, dur: d, role: 'voice', midi: midiOf(i), vel: (0.3 + 0.22 * a) * (last ? 0.95 : 1) * (0.55 + 0.45 * ease) * fragScale, att: 0.7 + 0.9 * (1 - ease), rel: 3, tag: 'fragment', pan: (r5 - 0.5) * 0.5, det: rr(rngF, -4, 4) });
       tt += bts[k] * beat * stretch;
     });
   }
@@ -494,13 +512,16 @@ export function plan(S0) {
   const auto = [];
   const baseCut = 650 * Math.pow(2, 3.4 * S.brightness);
   for (let t = 0; t <= L + 6; t += 2) {
-    const f = clamp(t / L, 0, 1), a = arcAt(f), bl = bloom(t);
+    const f = clamp(t / L, 0, 1), a = effArc(arcAt(f)), bl = bloom(t);
     const q = inQuiet(t) ? 1 : 0;
-    const wob = 1 + 0.28 * Math.sin((2 * Math.PI * t) / 61) + 0.16 * Math.sin((2 * Math.PI * t) / 97 + 1.3) + 0.08 * Math.sin((2 * Math.PI * t) / 37 + 0.4);
+    const wobRaw = 1 + 0.28 * Math.sin((2 * Math.PI * t) / 61) + 0.16 * Math.sin((2 * Math.PI * t) / 97 + 1.3) + 0.08 * Math.sin((2 * Math.PI * t) / 37 + 0.4);
+    const wob = steady ? 1 + (wobRaw - 1) * (1 - 0.65 * steady) : wobRaw;
     const nr = nextRefrainAfter(t);
     const approach = nr ? clamp(1 - (nr.start - t) / 30, 0, 1) : 0;
-    const cut = clamp(baseCut * (0.5 + 0.7 * a) * wob * (1 + 0.9 * bl + 0.25 * approach) * (q ? 0.55 : 1), 250, 12000);
-    const lvl = (0.62 + 0.38 * a) * (1 + 0.1 * approach) * (q ? 0.6 : 1);
+    const qCut = q ? (steady ? 0.55 + 0.42 * steady : 0.55) : 1;
+    const qLvl = q ? (steady ? 0.6 + 0.38 * steady : 0.6) : 1;
+    const cut = clamp(baseCut * (0.5 + 0.7 * a) * wob * (1 + 0.9 * refLift * bl + 0.25 * refLift * approach) * qCut, 250, 12000);
+    const lvl = (0.62 + 0.38 * a) * (1 + 0.1 * refLift * approach) * qLvl;
     auto.push({ t, cut: Math.round(cut), lvl: +lvl.toFixed(3) });
   }
 
@@ -815,9 +836,22 @@ export function buildGraph(ctx, S, dest) {
   for (let i = 0; i < N; i++) { const x = (i / (N - 1)) * 2 - 1; curve[i] = Math.tanh(x * 1.1) * 0.93; }
   g.shaper.curve = curve;
   g.analyser = ctx.createAnalyser(); g.analyser.fftSize = 1024; g.analyser.smoothingTimeConstant = 0.8;
-  g.master.connect(g.comp); g.comp.connect(g.lim); g.lim.connect(g.shaper); g.shaper.connect(dest || ctx.destination);
+  if (S.airTilt) {
+    g.tilt = ctx.createBiquadFilter(); g.tilt.type = 'highshelf'; g.tilt.frequency.value = 1600; g.tilt.gain.value = S.airTilt;
+    g.master.connect(g.tilt); g.tilt.connect(g.comp);
+  } else {
+    g.master.connect(g.comp);
+  }
+  g.comp.connect(g.lim); g.lim.connect(g.shaper); g.shaper.connect(dest || ctx.destination);
   g.shaper.connect(g.analyser);
   g.setSpace = (v) => { g.send.gain.value = 0.2 + 0.9 * v; g.dsend.gain.value = 0.12 + 0.45 * v; };
+  g.setTilt = (v) => {
+    const db = v || 0;
+    if (g.tilt) { g.tilt.gain.setTargetAtTime(db, ctx.currentTime, 0.3); return; }
+    if (!db) return;
+    g.tilt = ctx.createBiquadFilter(); g.tilt.type = 'highshelf'; g.tilt.frequency.value = 1600; g.tilt.gain.value = db;
+    g.master.disconnect(g.comp); g.master.connect(g.tilt); g.tilt.connect(g.comp);
+  };
   return g;
 }
 export let MASTER_TRIM = 0.56;
@@ -963,7 +997,7 @@ export class Player {
     this.S = normalize(settings);
     const np = plan(this.S);
     const newSig = harmonySig(this.S);
-    if (this.g) this.g.setSpace(this.S.space);
+    if (this.g) { this.g.setSpace(this.S.space); this.g.setTilt && this.g.setTilt(this.S.airTilt); }
     if (!this.ctx || this.state === 'idle') { this.plan = np; return; }
     const now = this.ctx.currentTime, songNow = now - this.t0;
     const cutT = Math.ceil((songNow + 0.3) / oldBar) * oldBar;
