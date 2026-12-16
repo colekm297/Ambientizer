@@ -38,7 +38,7 @@ export const WORLDS = {
   'Quiet Shore': { key: 2, mode: 'lydian', bpm: 50 },
   'Desert Dusk': { key: 11, mode: 'dorian', bpm: 46 },
   'Sietch Night': { key: 1, mode: 'phrygian', bpm: 40, set: { density: 0.38, space: 0.7, brightness: 0.4, refrainEvery: 180 } },
-  'Arrakis Dawn': { key: 2, mode: 'phrygian', bpm: 62, kit: { made: 'sounds/arrakis-dawn-made/', ai: 'sounds/arrakis-dawn/' }, set: { density: 0.46, space: 0.62, brightness: 0.6, refrainEvery: 150, bedLevel: 1.85, refrainLift: 0.22, steadyFloor: 0.88, airTilt: 6 } },
+  'Arrakis Dawn': { key: 2, mode: 'dorian', bpm: 62, kit: { made: 'sounds/arrakis-dawn-made/', ai: 'sounds/arrakis-dawn/' }, set: { density: 0.46, space: 0.62, brightness: 0.6, refrainEvery: 150, bedLevel: 1.85, refrainLift: 0.22, steadyFloor: 0.88, airTilt: 6, pedalDrone: 1 } },
 };
 // Chord roots (scale degrees, 0 based) that may follow each other, per mode.
 const GRAPH = {
@@ -55,7 +55,7 @@ export function defaultSettings(world = 'Folding City') {
   return {
     world, key: w.key, mode: w.mode, bpm: w.bpm,
     refrainEvery: 150, density: 0.5, space: 0.5, brightness: 0.5,
-    bedLevel: 1, refrainLift: 1, steadyFloor: 0, airTilt: 0,
+    bedLevel: 1, refrainLift: 1, steadyFloor: 0, airTilt: 0, pedalDrone: 0,
     length: 600, seed: 20261124, ...(w.set || {}),
   };
 }
@@ -71,6 +71,7 @@ function normalize(S) {
   o.refrainLift = clamp(o.refrainLift == null ? 1 : +o.refrainLift, 0, 2);
   o.steadyFloor = clamp(o.steadyFloor == null ? 0 : +o.steadyFloor, 0, 1);
   o.airTilt = clamp(o.airTilt == null ? 0 : +o.airTilt, -12, 12);
+  o.pedalDrone = clamp(o.pedalDrone == null ? 0 : +o.pedalDrone, 0, 1);
   o.length = +o.length;
   o.seed = (+o.seed) >>> 0;
   o.tune = o.tune ? cleanTune(o.tune) : null;
@@ -143,7 +144,7 @@ export function arcAt(f) {
 // ---------------------------------------------------------------- the plan
 export function plan(S0) {
   const S = normalize(S0);
-  const bedLvl = S.bedLevel, refLift = S.refrainLift, steady = S.steadyFloor;
+  const bedLvl = S.bedLevel, refLift = S.refrainLift, steady = S.steadyFloor, pedal = S.pedalDrone;
   const effArc = (a) => (steady ? a + (0.78 - a) * steady : a);
   const seed = S.seed;
   const L = S.length;
@@ -237,7 +238,11 @@ export function plan(S0) {
       n = Math.min(n, rem);
       let deg;
       if (first && t0 === 0) deg = 0;
-      else { const opts = (GRAPH[S.mode][prevDeg] || [0]).filter((d) => d !== prevDeg); deg = pick(rngH, opts); }
+      else if (pedal) {
+        const pg = { 0: [4, 2, 6, 4, 2, 3], 4: [0, 0, 2], 2: [0, 0, 4], 6: [0, 4], 3: [0, 0, 4] };
+        const opts = (pg[prevDeg] || [0]).filter((d) => d !== prevDeg);
+        deg = pick(rngH, opts);
+      } else { const opts = (GRAPH[S.mode][prevDeg] || [0]).filter((d) => d !== prevDeg); deg = pick(rngH, opts); }
       first = false;
       chords.push({ t0: t, t1: t + n * bar, deg, refrain: -1 });
       prevDeg = deg; t += n * bar; rem -= n;
@@ -278,13 +283,14 @@ export function plan(S0) {
   const bedLo = 43, bedHi = 58;
   const refrainChords = []; // chords inside refrains (also pushed into chords[])
   refrains.forEach((r) => {
+    const ansOpts = pedal ? [4, 5] : [2, 5];
     const v = {
-      answer: pick(rngR, [2, 5]), dev: pick(rngR, ['seq', 'invert', 'stretch']),
+      answer: pick(rngR, ansOpts), dev: pick(rngR, ['seq', 'invert', 'stretch']),
       harm: pick(rngR, ['thirds', 'pedal', 'counter']), end: pick(rngR, ['root', 'root', 'third', 'fifth']),
       reg: pick(rngR, [0, 0, 7]),
     };
     if (prevVar) {
-      if (v.answer === prevVar.answer) v.answer = v.answer === 2 ? 5 : 2;
+      if (v.answer === prevVar.answer) v.answer = v.answer === ansOpts[0] ? ansOpts[1] : ansOpts[0];
       while (v.dev === prevVar.dev) v.dev = pick(rngR, ['seq', 'invert', 'stretch']);
       while (v.harm === prevVar.harm) v.harm = pick(rngR, ['thirds', 'pedal', 'counter']);
       while (v.end === prevVar.end && v.end !== 'root') v.end = pick(rngR, ['root', 'third', 'fifth']);
@@ -315,7 +321,7 @@ export function plan(S0) {
     idx1 = foldIdx(idx1); idx2 = foldIdx(idx2); idx3 = foldIdx(idx3);
     // choose chords
     let deg2 = 0, bestS = -1;
-    const pref = CONTRAST[S.mode];
+    const pref = pedal ? [4, 2, 6, 3] : CONTRAST[S.mode];
     for (let d = 1; d < 7; d++) {
       const pi = pref.indexOf(d);
       const s = fitScore(d, idx2, beats2) / sBeats * 5 + (pi >= 0 ? 4 - pi : 0) + rr(rngR, 0, 0.5);
@@ -349,7 +355,17 @@ export function plan(S0) {
       const cel = (m) => { while (m > 55) m -= 12; while (m < 38) m += 12; return m; };
       const root = cel(midiOf(deg, pc0)), alts = tonesIn(deg, 38, 55);
       const cv = (refLift === 1 && bedLvl === 1) ? (0.42 + 0.3 * I) : (0.28 * bedLvl * 1.12 * (1 - refLift) + (0.42 + 0.3 * I) * refLift);
-      if (s === 0) {
+      if (pedal) {
+        const tRoot = cel(midiOf(0, pc0)), tFifth = cel(midiOf(4, pc0)), tOct = cel(midiOf(0, pc0) + 12);
+        const pAlts = [tRoot, tOct, tFifth];
+        const cEnd = s === 2 ? (steady ? r.end + 4 * steady : r.end) : t1 + 3;
+        push({ t: t0, dur: Math.min(48, cEnd - t0), role: 'low', midi: tRoot, alts: pAlts, vel: cv * 0.84, att: 3.0, rel: 3.5, tag: 'harm', ref: r.k, pan: -0.1 });
+        if (s === 1) {
+          push({ t: t0 + beat, dur: Math.min(48, chordSpan + 1), role: 'low', midi: tFifth, alts: pAlts, vel: cv * 0.36, att: 3.5, rel: 3.5, tag: 'harm', ref: r.k, pan: 0.12 });
+        } else if (s === 2) {
+          push({ t: t0 + beat, dur: Math.min(48, cEnd - t0 - beat), role: 'low', midi: tOct, alts: pAlts, vel: cv * 0.42, att: 3.5, rel: 3.5, tag: 'harm', ref: r.k, pan: 0.1 });
+        }
+      } else if (s === 0) {
         push({ t: t0, dur: chordSpan + 2, role: 'low', midi: root, alts, vel: cv, att: 3.5, rel: 3, tag: 'harm', ref: r.k });
       } else if (s === 1 && v.harm === 'pedal') {
         const fifth = cel(midiOf(deg + 4, pc0));
@@ -373,18 +389,37 @@ export function plan(S0) {
       const rBedVel = (refLift === 1 && bedLvl === 1)
         ? 0.26 * swell * (0.7 + 0.3 * I)
         : (0.19 * bedLvl * (0.65 + 0.35 * effArc(0.5)) * (1 - refLift) + 0.26 * (0.7 + 0.3 * I) * refLift) * swell;
-      pcs.forEach((pc, j) => {
-        const m = nearestPc(pc, avg + (j - 1) * 3, bedLo, bedHi);
-        const st = t0 + j * rr(rngR, 0.4, 1.4) * beat;
-        const end = (s === 2 ? (steady ? r.end + 4 * steady : r.end) : t1 + 3);
-        push({ t: st, dur: Math.min(48, end - st), role: 'bed', midi: m, alts: tonesIn(deg, bedLo, bedHi), vel: rBedVel,
-          att: Math.min(7, 3 + 4 * I), rel: 3.5, tag: 'refrain-bed', ref: r.k, pan: (j - 1) * 0.3, det: rr(rngR, -5, 5) });
-      });
+      if (pedal) {
+        const tPc = mod(pc0, 12), fPc = mod(midiOf(4, pc0), 12);
+        const tBed = nearestPc(tPc, 50, bedLo, bedHi), fBed = nearestPc(fPc, 57, bedLo, 62);
+        const colorPcs = pcs.filter((pc) => pc !== tPc && pc !== fPc);
+        const rNotes = [
+          { m: tBed, vw: 0.94, pan: -0.22, drone: true },
+          { m: fBed, vw: 0.46, pan: 0.22, drone: true },
+          ...colorPcs.map((pc, ci) => ({ m: nearestPc(pc, 62 + ci * 2, 55, 66), vw: colorPcs.length === 1 ? 0.92 : 0.78, pan: (ci ? -0.35 : 0.35), drone: false })),
+        ];
+        const pBedAlts = [tBed, fBed, nearestPc(tPc, 62, 54, 66)];
+        rNotes.forEach((rn, j) => {
+          const st = t0 + (rn.drone ? j * rr(rngR, 0.2, 0.6) : (0.5 + (j - 2) * 0.6)) * beat;
+          const end = rn.drone ? (s === 2 ? (steady ? r.end + 4 * steady : r.end) : t1 + 3) : (s === 2 ? r.end : t1);
+          push({ t: st, dur: Math.min(48, end - st), role: 'bed', midi: rn.m, alts: rn.drone ? pBedAlts : null, vel: rBedVel * rn.vw,
+            att: Math.min(7, 3 + 4 * I), rel: 3.5, tag: 'refrain-bed', ref: r.k, pan: rn.pan, det: rr(rngR, -4, 4) });
+        });
+      } else {
+        pcs.forEach((pc, j) => {
+          const m = nearestPc(pc, avg + (j - 1) * 3, bedLo, bedHi);
+          const st = t0 + j * rr(rngR, 0.4, 1.4) * beat;
+          const end = (s === 2 ? (steady ? r.end + 4 * steady : r.end) : t1 + 3);
+          push({ t: st, dur: Math.min(48, end - st), role: 'bed', midi: m, alts: tonesIn(deg, bedLo, bedHi), vel: rBedVel,
+            att: Math.min(7, 3 + 4 * I), rel: 3.5, tag: 'refrain-bed', ref: r.k, pan: (j - 1) * 0.3, det: rr(rngR, -5, 5) });
+        });
+      }
       if (s === 2) {
-        const m = nearestPc(pcs[2], 58, 54, 62);
+        const topPc = pedal ? mod(midiOf(4, pc0), 12) : pcs[2];
+        const m = nearestPc(topPc, 58, 54, 62);
         const rTopVel = (refLift === 1 && bedLvl === 1) ? 0.2 * swell * I : 0.12 * bedLvl * swell * (0.4 + 0.6 * I) * (0.35 + 0.65 * refLift);
         const topEnd = steady ? r.end + 3 * steady : r.end;
-        push({ t: t0 + 0.5 * beat, dur: Math.min(48, topEnd - t0 - 0.5 * beat), role: 'bed', midi: m, alts: tonesIn(deg, 54, 62), vel: rTopVel, att: 6, rel: 4, tag: 'refrain-bed', ref: r.k, pan: 0.3 });
+        push({ t: t0 + 0.5 * beat, dur: Math.min(48, topEnd - t0 - 0.5 * beat), role: 'bed', midi: m, alts: pedal ? [nearestPc(mod(pc0, 12), 62, 54, 64), m] : tonesIn(deg, 54, 62), vel: rTopVel, att: 6, rel: 4, tag: 'refrain-bed', ref: r.k, pan: 0.3 });
       }
     }
   });
@@ -402,24 +437,47 @@ export function plan(S0) {
     const f = (c.t0 + (c.t1 - c.t0) / 2) / L, a = effArc(arcAt(f));
     const overlap = rr(rngB, 3, 6) + (steady ? 4 * steady : 0);
     const alts = tonesIn(c.deg, bedLo, bedHi);
-    voicing.forEach((m, j) => {
-      let st = c.t0 + j * rr(rngB, 0.5, 3) * beat;
-      const q = inRefrain(st) || null;
-      const qq = steady ? null : refrains.find((r) => st >= r.end - 3 && st < r.quietEnd);
-      if (qq) st = qq.quietEnd + j * 2.5;
-      const end = c.t1 + overlap;
-      if (end - st < 4) return;
-      const att = steady ? clamp((end - st) * 0.2, 2.5, 4.5) : clamp((end - st) * 0.3, 3, 9);
-      push({ t: st, dur: Math.min(48, end - st), role: 'bed', midi: m, alts, vel: 0.19 * (0.65 + 0.35 * a) * bedLvl, att, rel: 3.5, tag: 'chord', pan: (j - 1) * 0.35, det: rr(rngB, -6, 6) });
-    });
+    if (pedal) {
+      const tPc = mod(pc0, 12), fPc = mod(midiOf(4, pc0), 12);
+      const tBed = nearestPc(tPc, 50, bedLo, bedHi), fBed = nearestPc(fPc, 57, bedLo, 62);
+      const colorPcs = pcs.filter((pc) => pc !== tPc && pc !== fPc);
+      const pNotes = [
+        { m: tBed, vw: 0.96, pan: -0.22, drone: true },
+        { m: fBed, vw: 0.46, pan: 0.22, drone: true },
+        ...colorPcs.map((pc, ci) => ({ m: nearestPc(pc, 62 + ci * 2, 55, 66), vw: colorPcs.length === 1 ? 0.94 : 0.80, pan: (ci ? -0.35 : 0.35), drone: false })),
+      ];
+      const pBedAlts = [tBed, fBed, nearestPc(tPc, 62, 54, 66)];
+      pNotes.forEach((pn, j) => {
+        let st = c.t0 + (pn.drone ? j * rr(rngB, 0.3, 1.2) : (0.6 + (j - 2) * 0.8)) * beat;
+        const qq = steady ? null : refrains.find((r) => st >= r.end - 3 && st < r.quietEnd);
+        if (qq) st = qq.quietEnd + j * 2.5;
+        const end = pn.drone ? c.t1 + overlap : c.t1;
+        if (end - st < 4) return;
+        const att = steady ? clamp((end - st) * 0.2, 2.5, 4.5) : clamp((end - st) * 0.3, 3, 9);
+        push({ t: st, dur: Math.min(48, end - st), role: 'bed', midi: pn.m, alts: pn.drone ? pBedAlts : null, vel: 0.19 * (0.65 + 0.35 * a) * bedLvl * pn.vw, att, rel: 3.5, tag: 'chord', pan: pn.pan, det: rr(rngB, -4, 4) });
+      });
+    } else {
+      voicing.forEach((m, j) => {
+        let st = c.t0 + j * rr(rngB, 0.5, 3) * beat;
+        const q = inRefrain(st) || null;
+        const qq = steady ? null : refrains.find((r) => st >= r.end - 3 && st < r.quietEnd);
+        if (qq) st = qq.quietEnd + j * 2.5;
+        const end = c.t1 + overlap;
+        if (end - st < 4) return;
+        const att = steady ? clamp((end - st) * 0.2, 2.5, 4.5) : clamp((end - st) * 0.3, 3, 9);
+        push({ t: st, dur: Math.min(48, end - st), role: 'bed', midi: m, alts, vel: 0.19 * (0.65 + 0.35 * a) * bedLvl, att, rel: 3.5, tag: 'chord', pan: (j - 1) * 0.35, det: rr(rngB, -6, 6) });
+      });
+    }
     // low root
     let lst = c.t0 + rr(rngB, 0, 1.5) * beat;
     const qq2 = steady ? null : refrains.find((r) => lst >= r.end - 3 && lst < r.quietEnd);
     if (qq2) lst = qq2.quietEnd + 3;
-    const root = (() => { let m = midiOf(c.deg, pc0); while (m > 50) m -= 12; while (m < 38) m += 12; return m; })();
+    const rootDeg = pedal ? 0 : c.deg;
+    const root = (() => { let m = midiOf(rootDeg, pc0); while (m > 50) m -= 12; while (m < 38) m += 12; return m; })();
     const lend = c.t1 + overlap;
     const latt = steady ? clamp((lend - lst) * 0.2, 2.5, 4.5) : clamp((lend - lst) * 0.25, 3, 8);
-    if (lend - lst > 4) push({ t: lst, dur: Math.min(48, lend - lst), role: 'low', midi: root, alts: tonesIn(c.deg, 38, 50), vel: 0.28 * (0.6 + 0.4 * a) * bedLvl, att: latt, rel: 3.5, tag: 'chord', pan: -0.15 });
+    const lowAlts = pedal ? [root, Math.min(50, root + 12), nearestPc(mod(midiOf(4, pc0), 12), 45, 38, 50)] : tonesIn(c.deg, 38, 50);
+    if (lend - lst > 4) push({ t: lst, dur: Math.min(48, lend - lst), role: 'low', midi: root, alts: lowAlts, vel: 0.28 * (0.6 + 0.4 * a) * bedLvl * (pedal ? 0.84 : 1), att: latt, rel: 3.5, tag: 'chord', pan: -0.15 });
   }
   const chordAt = (t) => { for (const c of chords) if (t >= c.t0 && t < c.t1) return c; return chords[chords.length - 1]; };
 
@@ -450,10 +508,24 @@ export function plan(S0) {
         push({ t, dur: 7.5, role: 'air', midi: 60, z: Math.floor(zi * 3), vel: ln.vel * (0.5 + 0.5 * vv) * (0.6 + 0.4 * aL) * airScale, att: 1.2, rel: 2, tag: 'lane', pan: (pn - 0.5) * 1.2 });
         continue;
       }
-      const tones = tonesIn(c.deg, ln.lo, ln.hi);
+      let tones = tonesIn(c.deg, ln.lo, ln.hi);
+      if (pedal && ln.role === 'low') {
+        const tLow = nearestPc(mod(pc0, 12), 38, ln.lo, ln.hi);
+        const tOct = nearestPc(mod(pc0, 12), 50, ln.lo, ln.hi);
+        const fLow = nearestPc(mod(midiOf(4, pc0), 12), 45, ln.lo, ln.hi);
+        tones = [tLow, tOct, tOct, fLow].filter((x) => x != null);
+      } else if (pedal && ln.role === 'bed') {
+        const hiT = tonesIn(c.deg, 57, 66);
+        const tPc = mod(pc0, 12);
+        const colorT = hiT.filter((m) => mod(m, 12) !== tPc);
+        if (colorT.length) tones = colorT;
+        else if (hiT.length) tones = hiT;
+      }
       const m = tones[Math.floor(pc * tones.length)];
       const d = ln.dur[0] + du * (ln.dur[1] - ln.dur[0]);
-      push({ t, dur: d, role: ln.role, midi: m, alts: tones, vel: ln.vel * (0.6 + 0.4 * aL) * (0.6 + 0.8 * vv) * bedLvl, att: Math.min(5, d * 0.4), rel: 3, tag: 'lane', pan: (pn - 0.5) * 0.9, det: (vv - 0.5) * 8 });
+      const lnAlts = pedal ? [nearestPc(mod(pc0, 12), ln.role === 'bed' ? 62 : 38, ln.role === 'bed' ? 50 : ln.lo, ln.role === 'bed' ? 66 : ln.hi), nearestPc(mod(midiOf(4, pc0), 12), ln.role === 'bed' ? 57 : 45, ln.role === 'bed' ? 50 : ln.lo, ln.role === 'bed' ? 66 : ln.hi), ...tones].filter((x) => x != null) : tones;
+      const lnScale = pedal ? (ln.role === 'low' ? 0.78 : 1.15) : 1;
+      push({ t, dur: d, role: ln.role, midi: m, alts: lnAlts, vel: ln.vel * (0.6 + 0.4 * aL) * (0.6 + 0.8 * vv) * bedLvl * lnScale, att: Math.min(5, d * 0.4), rel: 3, tag: 'lane', pan: (pn - 0.5) * 0.9, det: (vv - 0.5) * 8 });
     }
   }
   // a breath of air as a refrain falls away
@@ -503,8 +575,8 @@ export function plan(S0) {
     });
   }
 
-  // ----- avoid minor-second clashes between simultaneous pitched voices
-  const finalEvents = resolveClashes(events);
+  // ----- avoid minor-second clashes (and tritones under pedalDrone) between simultaneous pitched voices
+  const finalEvents = resolveClashes(events, pedal > 0);
   finalEvents.sort((a, b) => a.t - b.t || a.midi - b.midi);
   finalEvents.forEach((e) => { e.att = Math.min(e.att, Math.max(0.02, e.dur * 0.5)); });
 
@@ -527,7 +599,7 @@ export function plan(S0) {
 
   // arc samples for the picture
   const arcPts = [];
-  for (let i = 0; i <= 200; i++) arcPts.push(arcAt(i / 200));
+  for (let i = 0; i <= 200; i++) arcPts.push(effArc(arcAt(i / 200)));
 
   return {
     settings: S, events: finalEvents, refrains, chords, motif, auto, arcPts,
@@ -583,7 +655,10 @@ const isClash = (a, b) => { const d = Math.abs(a - b) % 12; return d === 1 || d 
 const pitched = (e) => e.role !== 'air';
 const grp = (e) => (e.role === 'voice' ? 5 : e.role === 'low' && e.tag === 'harm' ? 4 : e.role === 'bed' ? 3 : 2);
 
-function resolveClashes(evs) {
+function resolveClashes(evs, banTritone = false) {
+  const clash = banTritone
+    ? (a, b) => { const d = Math.abs(a - b) % 12; return d === 1 || d === 11 || d === 6; }
+    : isClash;
   const items = evs.filter(pitched).sort((a, b) => grp(b) - grp(a) || a.t - b.t);
   const B = new Map();
   const add = (e) => { for (let k = Math.floor(e.t); k <= Math.floor(e.t + e.dur); k++) { let a = B.get(k); if (!a) B.set(k, (a = [])); a.push(e); } };
@@ -591,7 +666,7 @@ function resolveClashes(evs) {
     const out = new Set();
     for (let k = Math.floor(t0); k <= Math.floor(t1); k++) {
       const a = B.get(k); if (!a) continue;
-      for (const n of a) if (n !== self && !n.dead && n.t < t1 - 1e-6 && n.t + n.dur > t0 + 1e-6 && isClash(n.midi, m)) out.add(n);
+      for (const n of a) if (n !== self && !n.dead && n.t < t1 - 1e-6 && n.t + n.dur > t0 + 1e-6 && clash(n.midi, m)) out.add(n);
     }
     return [...out];
   };
@@ -642,7 +717,7 @@ export function findClashes(events) {
 
 export function harmonySig(S) {
   const s = normalize(S);
-  return [s.key, s.mode, s.bpm, s.seed, s.length, s.refrainEvery, s.tune ? tuneSig(s.tune) : ''].join('|');
+  return [s.key, s.mode, s.bpm, s.seed, s.length, s.refrainEvery, s.tune ? tuneSig(s.tune) : ''].join('|') + (s.pedalDrone ? '|p' + s.pedalDrone : '');
 }
 
 // ---------------------------------------------------------------- pitch detection and loop making (imports)

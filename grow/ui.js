@@ -86,7 +86,7 @@ modeSel.addEventListener('change', () => { S.mode = modeSel.value; changed(); })
 $('#worldSeg').addEventListener('seg-change', (e) => {
   const w = e.detail.value; if (!(w in WORLDS) || w === S.world) return;
   const d = defaultSettings(w);
-  S.world = w; Object.assign(S, { key: d.key, mode: d.mode, bpm: d.bpm, bedLevel: d.bedLevel, refrainLift: d.refrainLift, steadyFloor: d.steadyFloor, airTilt: d.airTilt }, WORLDS[w].set || {}); changed();
+  S.world = w; Object.assign(S, { key: d.key, mode: d.mode, bpm: d.bpm, bedLevel: d.bedLevel, refrainLift: d.refrainLift, steadyFloor: d.steadyFloor, airTilt: d.airTilt, pedalDrone: d.pedalDrone }, WORLDS[w].set || {}); changed();
   if (loadPromise && kitBase() !== loadedBase) ensureKit().then(() => player.swapSounds()).catch((err) => console.error('kit', err));
 });
 $('#kitSeg').addEventListener('seg-change', (e) => {
@@ -333,7 +333,14 @@ const endScrub = (e) => {
 };
 canvas.addEventListener('pointerup', endScrub);
 canvas.addEventListener('pointercancel', () => { scrubT = null; });
-const yArc = (f, ly) => ly.yBase - arcAt(f) * ly.h * 0.82;
+const arcVal = (pl, f) => {
+  const pts = pl && pl.arcPts;
+  if (!pts || pts.length < 2) return arcAt(f);
+  const u = Math.max(0, Math.min(1, f)) * (pts.length - 1);
+  const i = Math.floor(u), t = u - i;
+  return i >= pts.length - 1 ? pts[pts.length - 1] : pts[i] + (pts[i + 1] - pts[i]) * t;
+};
+const yArc = (pl, f, ly) => ly.yBase - arcVal(pl, f) * ly.h * 0.82;
 
 function drawFrame(now) {
   requestAnimationFrame(drawFrame);
@@ -355,7 +362,7 @@ function drawFrame(now) {
   // arc fill
   const pts = pl.arcPts; const n = pts.length - 1;
   cx.beginPath(); cx.moveTo(ly.x0, ly.yBase);
-  for (let i = 0; i <= n; i++) cx.lineTo(ly.x0 + (i / n) * (ly.x1 - ly.x0), yArc(i / n, ly));
+  for (let i = 0; i <= n; i++) cx.lineTo(ly.x0 + (i / n) * (ly.x1 - ly.x0), yArc(pl, i / n, ly));
   cx.lineTo(ly.x1, ly.yBase); cx.closePath();
   const gr = cx.createLinearGradient(0, ly.yTop, 0, ly.yBase);
   gr.addColorStop(0, alpha(colors.accent, 0.16)); gr.addColorStop(1, alpha(colors.accent, 0.02));
@@ -364,12 +371,12 @@ function drawFrame(now) {
   const px = xOf(Math.min(pos, L), L, ly);
   cx.save(); cx.beginPath(); cx.rect(0, 0, px, H); cx.clip();
   cx.beginPath(); cx.moveTo(ly.x0, ly.yBase);
-  for (let i = 0; i <= n; i++) cx.lineTo(ly.x0 + (i / n) * (ly.x1 - ly.x0), yArc(i / n, ly));
+  for (let i = 0; i <= n; i++) cx.lineTo(ly.x0 + (i / n) * (ly.x1 - ly.x0), yArc(pl, i / n, ly));
   cx.lineTo(ly.x1, ly.yBase); cx.closePath(); cx.fillStyle = alpha(colors.accent, 0.2); cx.fill();
   cx.restore();
   // arc line
   cx.beginPath();
-  for (let i = 0; i <= n; i++) { const x = ly.x0 + (i / n) * (ly.x1 - ly.x0), y = yArc(i / n, ly); i ? cx.lineTo(x, y) : cx.moveTo(x, y); }
+  for (let i = 0; i <= n; i++) { const x = ly.x0 + (i / n) * (ly.x1 - ly.x0), y = yArc(pl, i / n, ly); i ? cx.lineTo(x, y) : cx.moveTo(x, y); }
   cx.strokeStyle = colors.accent; cx.lineWidth = 2; cx.lineJoin = 'round'; cx.stroke();
   // baseline and ticks
   cx.strokeStyle = colors.line; cx.lineWidth = 1; cx.beginPath(); cx.moveTo(ly.x0, ly.yBase + 0.5); cx.lineTo(ly.x1, ly.yBase + 0.5); cx.stroke();
@@ -388,12 +395,14 @@ function drawFrame(now) {
   }
   // refrain blooms
   let nextR = null;
+  const refLift = pl.settings && pl.settings.refrainLift != null ? pl.settings.refrainLift : 1;
+  const bloomScale = refLift === 1 ? 1 : (0.52 + 0.48 * refLift);
   for (const r of pl.refrains) {
-    const mid = r.start + r.dur / 2, x = xOf(mid, L, ly), y = yArc(mid / L, ly) - 4;
+    const mid = r.start + r.dur / 2, x = xOf(mid, L, ly), y = yArc(pl, mid / L, ly) - 4;
     const past = pos > r.end, now_ = pos >= r.start && pos <= r.end;
     if (!nextR && r.start > pos) nextR = r;
     const near = !past && !now_ && r.start - pos < 40 && playing;
-    const base = (r.peak ? 24 : 16) * (0.6 + 0.4 * r.intensity) * Math.min(1.4, Math.max(0.55, (ly.x1 - ly.x0) / 520)) * (L > 1200 ? 0.62 : 1);
+    const base = (r.peak ? 24 : 16) * bloomScale * (0.6 + 0.4 * r.intensity) * Math.min(1.4, Math.max(0.55, (ly.x1 - ly.x0) / 520)) * (L > 1200 ? 0.62 : 1);
     const breathe = 1 + 0.07 * Math.sin(tsec * 1.1 + r.k) + (now_ ? pulse * 0.5 : 0) + (near ? 0.18 + 0.1 * Math.sin(tsec * 3) : 0);
     const rad = base * breathe;
     const a = past ? 0.4 : now_ ? 1 : 0.85;
@@ -412,7 +421,7 @@ function drawFrame(now) {
     cx.fillStyle = alpha(colors.mark, past ? 0.35 : 0.8); cx.fillRect(xOf(r.start, L, ly), ly.yBase - 1.5, Math.max(2, xOf(r.end, L, ly) - xOf(r.start, L, ly)), 3);
   }
   // playhead
-  const hy = yArc(Math.min(1, pos / L), ly);
+  const hy = yArc(pl, Math.min(1, pos / L), ly);
   cx.strokeStyle = colors.ink; cx.lineWidth = 1.5; cx.beginPath(); cx.moveTo(px, ly.yTop - 6); cx.lineTo(px, ly.yBase); cx.stroke();
   // living rings from the playhead
   if (playing && now - lastRing > 520 - pulse * 300) { rings.push({ t: now, a: 0.15 + pulse * 0.5 }); lastRing = now; }
