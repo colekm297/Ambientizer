@@ -38,7 +38,7 @@ export const WORLDS = {
   'Quiet Shore': { key: 2, mode: 'lydian', bpm: 50 },
   'Desert Dusk': { key: 11, mode: 'dorian', bpm: 46 },
   'Sietch Night': { key: 1, mode: 'phrygian', bpm: 40, set: { density: 0.38, space: 0.7, brightness: 0.4, refrainEvery: 180 } },
-  'Arrakis Dawn': { key: 2, mode: 'dorian', bpm: 62, kit: { made: 'sounds/arrakis-dawn-made/', ai: 'sounds/arrakis-dawn/' }, set: { density: 0.46, space: 0.62, brightness: 0.6, refrainEvery: 150, bedLevel: 1.85, refrainLift: 0.22, steadyFloor: 0.88, airTilt: 6, pedalDrone: 1 } },
+  'Arrakis Dawn': { key: 2, mode: 'dorian', bpm: 62, kit: { made: 'sounds/arrakis-dawn-made/', ai: 'sounds/arrakis-dawn/' }, set: { density: 0.48, space: 0.62, brightness: 0.68, refrainEvery: 150, bedLevel: 1.85, refrainLift: 0.22, steadyFloor: 0.88, airTilt: 6, pedalDrone: 1, dorianBright: 1, airLevel: 1.25, bedScoop: -3 } },
 };
 // Chord roots (scale degrees, 0 based) that may follow each other, per mode.
 const GRAPH = {
@@ -55,7 +55,7 @@ export function defaultSettings(world = 'Folding City') {
   return {
     world, key: w.key, mode: w.mode, bpm: w.bpm,
     refrainEvery: 150, density: 0.5, space: 0.5, brightness: 0.5,
-    bedLevel: 1, refrainLift: 1, steadyFloor: 0, airTilt: 0, pedalDrone: 0,
+    bedLevel: 1, refrainLift: 1, steadyFloor: 0, airTilt: 0, pedalDrone: 0, dorianBright: 0, airLevel: 1, bedScoop: 0,
     length: 600, seed: 20261124, ...(w.set || {}),
   };
 }
@@ -72,6 +72,9 @@ function normalize(S) {
   o.steadyFloor = clamp(o.steadyFloor == null ? 0 : +o.steadyFloor, 0, 1);
   o.airTilt = clamp(o.airTilt == null ? 0 : +o.airTilt, -12, 12);
   o.pedalDrone = clamp(o.pedalDrone == null ? 0 : +o.pedalDrone, 0, 1);
+  o.dorianBright = clamp(o.dorianBright == null ? 0 : +o.dorianBright, 0, 1);
+  o.airLevel = clamp(o.airLevel == null ? 1 : +o.airLevel, 0.2, 3);
+  o.bedScoop = clamp(o.bedScoop == null ? 0 : +o.bedScoop, -12, 6);
   o.length = +o.length;
   o.seed = (+o.seed) >>> 0;
   o.tune = o.tune ? cleanTune(o.tune) : null;
@@ -144,7 +147,7 @@ export function arcAt(f) {
 // ---------------------------------------------------------------- the plan
 export function plan(S0) {
   const S = normalize(S0);
-  const bedLvl = S.bedLevel, refLift = S.refrainLift, steady = S.steadyFloor, pedal = S.pedalDrone;
+  const bedLvl = S.bedLevel, refLift = S.refrainLift, steady = S.steadyFloor, pedal = S.pedalDrone, bright = S.dorianBright;
   const effArc = (a) => (steady ? a + (0.78 - a) * steady : a);
   const seed = S.seed;
   const L = S.length;
@@ -239,7 +242,9 @@ export function plan(S0) {
       let deg;
       if (first && t0 === 0) deg = 0;
       else if (pedal) {
-        const pg = { 0: [4, 2, 6, 4, 2, 3], 4: [0, 0, 2], 2: [0, 0, 4], 6: [0, 4], 3: [0, 0, 4] };
+        const pg = bright
+          ? { 0: [3, 4, 1, 3, 6, 4, 2], 3: [0, 4, 1, 0], 4: [0, 3, 0, 6], 1: [0, 3, 4], 6: [0, 3, 4], 2: [0, 4, 3] }
+          : { 0: [4, 2, 6, 4, 2, 3], 4: [0, 0, 2], 2: [0, 0, 4], 6: [0, 4], 3: [0, 0, 4] };
         const opts = (pg[prevDeg] || [0]).filter((d) => d !== prevDeg);
         deg = pick(rngH, opts);
       } else { const opts = (GRAPH[S.mode][prevDeg] || [0]).filter((d) => d !== prevDeg); deg = pick(rngH, opts); }
@@ -275,6 +280,21 @@ export function plan(S0) {
     const set = [deg, deg + 2, deg + 4].map((i) => mod(i, 7));
     let s = 0; idx.forEach((i, k) => { if (set.includes(mod(i, 7))) s += beats[k]; });
     return s;
+  };
+
+  const brightColors = (deg) => {
+    const mOf = (d, around) => nearestPc(mod(midiOf(d, pc0), 12), around, 55, 66);
+    const m9 = mOf(1, 64), m6 = mOf(5, 59), m4 = mOf(3, 55), m7 = mOf(6, 60), m3 = mOf(2, 65), m1 = mOf(0, 62), m5 = mOf(4, 57);
+    const openAlts = [m9, m1, m5, m4].filter((x) => x != null);
+    const spec = {
+      0: [{ m: m9, vw: 0.88, pan: 0.35, alts: [m1, m5, m4] }, { m: m6, vw: 0.66, pan: -0.35, alts: [m4, m7, m5] }],
+      3: [{ m: m6, vw: 0.84, pan: 0.35, alts: [m9, m1, m5] }, { m: m4, vw: 0.52, pan: -0.35, alts: [m1, m9, m5] }],
+      1: [{ m: m9, vw: 0.88, pan: 0.35, alts: [m1, m5] }, { m: m6, vw: 0.68, pan: -0.35, alts: [m4, m1, m5] }],
+      4: [{ m: m9, vw: 0.88, pan: 0.35, alts: [m1, m5] }, { m: m7, vw: 0.46, pan: -0.35, alts: [m4, m1, m5] }],
+      6: [{ m: m4, vw: 0.66, pan: 0.35, alts: [m9, m1, m5] }, { m: m7, vw: 0.58, pan: -0.35, alts: [m1, m5] }],
+      2: [{ m: m3, vw: 0.54, pan: 0.35, alts: [m1, m5] }, { m: m7, vw: 0.54, pan: -0.35, alts: [m4, m1, m5] }],
+    };
+    return (spec[deg] || [{ m: m9, vw: 0.75, pan: 0.35, alts: openAlts }]).filter((x) => x.m != null).map((x) => ({ ...x, drone: false }));
   };
 
   // ----- refrains: voice, cello, bed
@@ -321,7 +341,7 @@ export function plan(S0) {
     idx1 = foldIdx(idx1); idx2 = foldIdx(idx2); idx3 = foldIdx(idx3);
     // choose chords
     let deg2 = 0, bestS = -1;
-    const pref = pedal ? [4, 2, 6, 3] : CONTRAST[S.mode];
+    const pref = pedal ? (bright ? [3, 1, 4, 6, 2] : [4, 2, 6, 3]) : CONTRAST[S.mode];
     for (let d = 1; d < 7; d++) {
       const pi = pref.indexOf(d);
       const s = fitScore(d, idx2, beats2) / sBeats * 5 + (pi >= 0 ? 4 - pi : 0) + rr(rngR, 0, 0.5);
@@ -393,7 +413,11 @@ export function plan(S0) {
         const tPc = mod(pc0, 12), fPc = mod(midiOf(4, pc0), 12);
         const tBed = nearestPc(tPc, 50, bedLo, bedHi), fBed = nearestPc(fPc, 57, bedLo, 62);
         const colorPcs = pcs.filter((pc) => pc !== tPc && pc !== fPc);
-        const rNotes = [
+        const rNotes = bright ? [
+          { m: tBed, vw: 0.74, pan: -0.22, drone: true },
+          { m: fBed, vw: 0.50, pan: 0.22, drone: true },
+          ...brightColors(deg),
+        ] : [
           { m: tBed, vw: 0.94, pan: -0.22, drone: true },
           { m: fBed, vw: 0.46, pan: 0.22, drone: true },
           ...colorPcs.map((pc, ci) => ({ m: nearestPc(pc, 62 + ci * 2, 55, 66), vw: colorPcs.length === 1 ? 0.92 : 0.78, pan: (ci ? -0.35 : 0.35), drone: false })),
@@ -402,7 +426,7 @@ export function plan(S0) {
         rNotes.forEach((rn, j) => {
           const st = t0 + (rn.drone ? j * rr(rngR, 0.2, 0.6) : (0.5 + (j - 2) * 0.6)) * beat;
           const end = rn.drone ? (s === 2 ? (steady ? r.end + 4 * steady : r.end) : t1 + 3) : (s === 2 ? r.end : t1);
-          push({ t: st, dur: Math.min(48, end - st), role: 'bed', midi: rn.m, alts: rn.drone ? pBedAlts : null, vel: rBedVel * rn.vw,
+          push({ t: st, dur: Math.min(48, end - st), role: 'bed', midi: rn.m, alts: rn.drone ? pBedAlts : (rn.alts || null), vel: rBedVel * rn.vw,
             att: Math.min(7, 3 + 4 * I), rel: 3.5, tag: 'refrain-bed', ref: r.k, pan: rn.pan, det: rr(rngR, -4, 4) });
         });
       } else {
@@ -415,11 +439,12 @@ export function plan(S0) {
         });
       }
       if (s === 2) {
-        const topPc = pedal ? mod(midiOf(4, pc0), 12) : pcs[2];
-        const m = nearestPc(topPc, 58, 54, 62);
+        const topPc = pedal ? mod(midiOf(bright ? 1 : 4, pc0), 12) : pcs[2];
+        const m = nearestPc(topPc, bright ? 64 : 58, 54, bright ? 66 : 62);
         const rTopVel = (refLift === 1 && bedLvl === 1) ? 0.2 * swell * I : 0.12 * bedLvl * swell * (0.4 + 0.6 * I) * (0.35 + 0.65 * refLift);
         const topEnd = steady ? r.end + 3 * steady : r.end;
-        push({ t: t0 + 0.5 * beat, dur: Math.min(48, topEnd - t0 - 0.5 * beat), role: 'bed', midi: m, alts: pedal ? [nearestPc(mod(pc0, 12), 62, 54, 64), m] : tonesIn(deg, 54, 62), vel: rTopVel, att: 6, rel: 4, tag: 'refrain-bed', ref: r.k, pan: 0.3 });
+        const topAlts = pedal ? (bright ? [nearestPc(mod(pc0, 12), 62, 54, 64), nearestPc(mod(midiOf(4, pc0), 12), 57, 54, 62), m] : [nearestPc(mod(pc0, 12), 62, 54, 64), m]) : tonesIn(deg, 54, 62);
+        push({ t: t0 + 0.5 * beat, dur: Math.min(48, topEnd - t0 - 0.5 * beat), role: 'bed', midi: m, alts: topAlts, vel: rTopVel, att: 6, rel: 4, tag: 'refrain-bed', ref: r.k, pan: 0.3 });
       }
     }
   });
@@ -441,7 +466,11 @@ export function plan(S0) {
       const tPc = mod(pc0, 12), fPc = mod(midiOf(4, pc0), 12);
       const tBed = nearestPc(tPc, 50, bedLo, bedHi), fBed = nearestPc(fPc, 57, bedLo, 62);
       const colorPcs = pcs.filter((pc) => pc !== tPc && pc !== fPc);
-      const pNotes = [
+      const pNotes = bright ? [
+        { m: tBed, vw: 0.74, pan: -0.22, drone: true },
+        { m: fBed, vw: 0.50, pan: 0.22, drone: true },
+        ...brightColors(c.deg),
+      ] : [
         { m: tBed, vw: 0.96, pan: -0.22, drone: true },
         { m: fBed, vw: 0.46, pan: 0.22, drone: true },
         ...colorPcs.map((pc, ci) => ({ m: nearestPc(pc, 62 + ci * 2, 55, 66), vw: colorPcs.length === 1 ? 0.94 : 0.80, pan: (ci ? -0.35 : 0.35), drone: false })),
@@ -454,7 +483,7 @@ export function plan(S0) {
         const end = pn.drone ? c.t1 + overlap : c.t1;
         if (end - st < 4) return;
         const att = steady ? clamp((end - st) * 0.2, 2.5, 4.5) : clamp((end - st) * 0.3, 3, 9);
-        push({ t: st, dur: Math.min(48, end - st), role: 'bed', midi: pn.m, alts: pn.drone ? pBedAlts : null, vel: 0.19 * (0.65 + 0.35 * a) * bedLvl * pn.vw, att, rel: 3.5, tag: 'chord', pan: pn.pan, det: rr(rngB, -4, 4) });
+        push({ t: st, dur: Math.min(48, end - st), role: 'bed', midi: pn.m, alts: pn.drone ? pBedAlts : (pn.alts || null), vel: 0.19 * (0.65 + 0.35 * a) * bedLvl * pn.vw, att, rel: 3.5, tag: 'chord', pan: pn.pan, det: rr(rngB, -4, 4) });
       });
     } else {
       voicing.forEach((m, j) => {
@@ -505,7 +534,8 @@ export function plan(S0) {
       const c = chordAt(t);
       if (ln.role === 'air') {
         const airScale = bedLvl === 1 ? 1 : (0.5 + 0.5 * bedLvl);
-        push({ t, dur: 7.5, role: 'air', midi: 60, z: Math.floor(zi * 3), vel: ln.vel * (0.5 + 0.5 * vv) * (0.6 + 0.4 * aL) * airScale, att: 1.2, rel: 2, tag: 'lane', pan: (pn - 0.5) * 1.2 });
+        const z = bright ? [0, 2, 1, 0, 2][Math.floor(zi * 5)] : Math.floor(zi * 3);
+        push({ t, dur: 7.5, role: 'air', midi: 60, z, vel: ln.vel * (0.5 + 0.5 * vv) * (0.6 + 0.4 * aL) * airScale, att: 1.2, rel: 2, tag: 'lane', pan: (pn - 0.5) * 1.2 });
         continue;
       }
       let tones = tonesIn(c.deg, ln.lo, ln.hi);
@@ -515,11 +545,24 @@ export function plan(S0) {
         const fLow = nearestPc(mod(midiOf(4, pc0), 12), 45, ln.lo, ln.hi);
         tones = [tLow, tOct, tOct, fLow].filter((x) => x != null);
       } else if (pedal && ln.role === 'bed') {
-        const hiT = tonesIn(c.deg, 57, 66);
-        const tPc = mod(pc0, 12);
-        const colorT = hiT.filter((m) => mod(m, 12) !== tPc);
-        if (colorT.length) tones = colorT;
-        else if (hiT.length) tones = hiT;
+        if (bright) {
+          const bPool = [
+            nearestPc(mod(midiOf(1, pc0), 12), 64, 57, 66),
+            nearestPc(mod(midiOf(5, pc0), 12), 59, 57, 66),
+            nearestPc(mod(midiOf(4, pc0), 12), 57, 57, 66),
+            nearestPc(mod(pc0, 12), 62, 57, 66),
+          ].filter((x) => x != null);
+          const hiT = tonesIn(c.deg, 57, 64);
+          const m3Pc = mod(midiOf(2, pc0), 12), tPc = mod(pc0, 12);
+          const colorT = hiT.filter((m) => mod(m, 12) !== tPc && (c.deg === 2 || mod(m, 12) !== m3Pc));
+          tones = (c.deg === 0 || !colorT.length) ? bPool : [...colorT, bPool[0]];
+        } else {
+          const hiT = tonesIn(c.deg, 57, 66);
+          const tPc = mod(pc0, 12);
+          const colorT = hiT.filter((m) => mod(m, 12) !== tPc);
+          if (colorT.length) tones = colorT;
+          else if (hiT.length) tones = hiT;
+        }
       }
       const m = tones[Math.floor(pc * tones.length)];
       const d = ln.dur[0] + du * (ln.dur[1] - ln.dur[0]);
@@ -717,7 +760,7 @@ export function findClashes(events) {
 
 export function harmonySig(S) {
   const s = normalize(S);
-  return [s.key, s.mode, s.bpm, s.seed, s.length, s.refrainEvery, s.tune ? tuneSig(s.tune) : ''].join('|') + (s.pedalDrone ? '|p' + s.pedalDrone : '');
+  return [s.key, s.mode, s.bpm, s.seed, s.length, s.refrainEvery, s.tune ? tuneSig(s.tune) : ''].join('|') + (s.pedalDrone ? '|p' + s.pedalDrone : '') + (s.dorianBright ? '|b' + s.dorianBright : '');
 }
 
 // ---------------------------------------------------------------- pitch detection and loop making (imports)
@@ -875,12 +918,18 @@ export function buildGraph(ctx, S, dest) {
   const g = {};
   const bus = {};
   for (const r of ROLES) { bus[r] = ctx.createGain(); }
-  bus.bed.gain.value = 1.0; bus.low.gain.value = 0.95; bus.voice.gain.value = 1.0; bus.air.gain.value = 0.7;
+  bus.bed.gain.value = 1.0; bus.low.gain.value = 0.95; bus.voice.gain.value = 1.0; bus.air.gain.value = 0.7 * (S.airLevel ?? 1);
   g.bus = bus;
   g.pre = ctx.createGain();
   g.tone = ctx.createBiquadFilter(); g.tone.type = 'lowpass'; g.tone.frequency.value = 3000; g.tone.Q.value = 0.5;
   g.lvl = ctx.createGain(); g.lvl.gain.value = 0.8;
-  bus.bed.connect(g.tone); bus.low.connect(g.tone); bus.air.connect(g.tone);
+  if (S.bedScoop) {
+    g.bedScoop = ctx.createBiquadFilter(); g.bedScoop.type = 'peaking'; g.bedScoop.frequency.value = 180; g.bedScoop.Q.value = 0.9; g.bedScoop.gain.value = S.bedScoop;
+    bus.bed.connect(g.bedScoop); g.bedScoop.connect(g.tone);
+  } else {
+    bus.bed.connect(g.tone);
+  }
+  bus.low.connect(g.tone); bus.air.connect(g.tone);
   g.tone.connect(g.lvl); g.lvl.connect(g.pre);
   g.vlp = ctx.createBiquadFilter(); g.vlp.type = 'lowpass'; g.vlp.frequency.value = 2500 + 6500 * (S.brightness || 0.5); g.vlp.Q.value = 0.3;
   bus.voice.connect(g.vlp); g.vlp.connect(g.pre);
@@ -926,6 +975,14 @@ export function buildGraph(ctx, S, dest) {
     if (!db) return;
     g.tilt = ctx.createBiquadFilter(); g.tilt.type = 'highshelf'; g.tilt.frequency.value = 1600; g.tilt.gain.value = db;
     g.master.disconnect(g.comp); g.master.connect(g.tilt); g.tilt.connect(g.comp);
+  };
+  g.setAirLevel = (v) => { bus.air.gain.setTargetAtTime(0.7 * (v == null ? 1 : v), ctx.currentTime, 0.3); };
+  g.setBedScoop = (v) => {
+    const db = v || 0;
+    if (g.bedScoop) { g.bedScoop.gain.setTargetAtTime(db, ctx.currentTime, 0.3); return; }
+    if (!db) return;
+    g.bedScoop = ctx.createBiquadFilter(); g.bedScoop.type = 'peaking'; g.bedScoop.frequency.value = 180; g.bedScoop.Q.value = 0.9; g.bedScoop.gain.value = db;
+    bus.bed.disconnect(g.tone); bus.bed.connect(g.bedScoop); g.bedScoop.connect(g.tone);
   };
   return g;
 }
@@ -1072,7 +1129,7 @@ export class Player {
     this.S = normalize(settings);
     const np = plan(this.S);
     const newSig = harmonySig(this.S);
-    if (this.g) { this.g.setSpace(this.S.space); this.g.setTilt && this.g.setTilt(this.S.airTilt); }
+    if (this.g) { this.g.setSpace(this.S.space); this.g.setTilt && this.g.setTilt(this.S.airTilt); this.g.setAirLevel && this.g.setAirLevel(this.S.airLevel); this.g.setBedScoop && this.g.setBedScoop(this.S.bedScoop); }
     if (!this.ctx || this.state === 'idle') { this.plan = np; return; }
     const now = this.ctx.currentTime, songNow = now - this.t0;
     const cutT = Math.ceil((songNow + 0.3) / oldBar) * oldBar;

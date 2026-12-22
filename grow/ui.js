@@ -86,7 +86,7 @@ modeSel.addEventListener('change', () => { S.mode = modeSel.value; changed(); })
 $('#worldSeg').addEventListener('seg-change', (e) => {
   const w = e.detail.value; if (!(w in WORLDS) || w === S.world) return;
   const d = defaultSettings(w);
-  S.world = w; Object.assign(S, { key: d.key, mode: d.mode, bpm: d.bpm, bedLevel: d.bedLevel, refrainLift: d.refrainLift, steadyFloor: d.steadyFloor, airTilt: d.airTilt, pedalDrone: d.pedalDrone }, WORLDS[w].set || {}); changed();
+  S.world = w; Object.assign(S, { key: d.key, mode: d.mode, bpm: d.bpm, bedLevel: d.bedLevel, refrainLift: d.refrainLift, steadyFloor: d.steadyFloor, airTilt: d.airTilt, pedalDrone: d.pedalDrone, dorianBright: d.dorianBright, airLevel: d.airLevel, bedScoop: d.bedScoop }, WORLDS[w].set || {}); changed();
   if (loadPromise && kitBase() !== loadedBase) ensureKit().then(() => player.swapSounds()).catch((err) => console.error('kit', err));
 });
 $('#kitSeg').addEventListener('seg-change', (e) => {
