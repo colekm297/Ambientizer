@@ -38,7 +38,7 @@ export const WORLDS = {
   'Quiet Shore': { key: 2, mode: 'lydian', bpm: 50 },
   'Desert Dusk': { key: 11, mode: 'dorian', bpm: 46 },
   'Sietch Night': { key: 1, mode: 'phrygian', bpm: 40, set: { density: 0.38, space: 0.7, brightness: 0.4, refrainEvery: 180 } },
-  'Arrakis Dawn': { key: 2, mode: 'dorian', bpm: 62, kit: { made: 'sounds/arrakis-dawn-made/', ai: 'sounds/arrakis-dawn/' }, set: { density: 0.48, space: 0.62, brightness: 0.68, refrainEvery: 150, bedLevel: 1.85, refrainLift: 0.22, steadyFloor: 0.88, airTilt: 6, pedalDrone: 1, dorianBright: 1, airLevel: 1.25, bedScoop: -3 } },
+  'Arrakis Dawn': { key: 2, mode: 'dorian', bpm: 62, kit: { made: 'sounds/arrakis-dawn-v5/', ai: 'sounds/arrakis-dawn-v5/' }, set: { density: 0.48, space: 0.62, brightness: 0.68, refrainEvery: 150, bedLevel: 1.85, refrainLift: 0.22, steadyFloor: 0.88, airTilt: 6, pedalDrone: 1, dorianBright: 1, airLevel: 1.25, bedScoop: -3 } },
 };
 // Chord roots (scale degrees, 0 based) that may follow each other, per mode.
 const GRAPH = {

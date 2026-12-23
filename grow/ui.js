@@ -23,7 +23,7 @@ let loadPromise = null, loadedBase = null;
 const KITS = { made: 'sounds/folding-city-made/', ai: 'sounds/folding-city/' };
 let kitName = 'made';
 try { const k = localStorage.getItem('grow.kit'); if (k in KITS) kitName = k; } catch {}
-const kitBase = () => (WORLDS[S.world] && WORLDS[S.world].kit && WORLDS[S.world].kit[kitName]) || KITS[kitName];
+const kitBase = () => (WORLDS[S.world] && WORLDS[S.world].kit && WORLDS[S.world].kit[kitName]) || KITS[kitName] || KITS.made;
 const ensureKit = () => {
   const base = kitBase();
   if (loadPromise && loadedBase === base) return loadPromise;
@@ -63,13 +63,15 @@ function paintAll() {
   SLIDERS.forEach(paintSlider);
   keySel.value = S.key; modeSel.value = S.mode;
   setSeg('#worldSeg', S.world); setSeg('#kitSeg', kitName); setSeg('#lenSeg', String(S.length));
+  const wk = WORLDS[S.world] && WORLDS[S.world].kit; $('#kitSeg').hidden = !!(wk && wk.made === wk.ai); // one kit, no choice to show
   $('#chipKey').textContent = `${KEYS[S.key]} ${S.mode}`;
   $('#timeTotal').textContent = `of ${fmt(S.length)}`;
 }
 function setSeg(sel, value) {
   const seg = $(sel);
   const opts = [...seg.querySelectorAll('.ds-seg__opt')];
-  const i = Math.max(0, opts.findIndex((o) => o.dataset.value === value));
+  const i = opts.findIndex((o) => o.dataset.value === value);
+  if (i < 0) return;
   if (seg.dsSeg) seg.dsSeg.select(i); else opts.forEach((o, k) => o.setAttribute('aria-checked', k === i ? 'true' : 'false'));
 }
 let tChange = null, tuneShown = !!S.tune;
